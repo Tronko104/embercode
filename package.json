@@ -1,0 +1,17 @@
+{
+  "name": "embercode",
+  "version": "0.1.0",
+  "description": "EmberCode CLI: Linux-first coding agent with a VPN-first network guard.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "bin": {
+    "embercode": "bin/embercode"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

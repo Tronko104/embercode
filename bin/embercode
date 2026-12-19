@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# EmberCode launcher: ogni comando che parla col modello passa dalla guardia di rete.
+set -euo pipefail
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
+exec node "$ROOT/lib/launcher.mjs" "$@"
