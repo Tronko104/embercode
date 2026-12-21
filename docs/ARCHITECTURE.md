@@ -1,90 +1,90 @@
-# EmberCode: architettura e flusso
+# EmberCode: architecture and flows
 
-## Perché esiste
+## Why it exists
 
-I modelli gratuiti di OpenCode passano dal gateway `opencode.ai/inference`. Il limite gratuito non è per account: è contato per blocco di indirizzo d'uscita (un `/32` IPv4 o un `/64` IPv6) e per worker Cloudflare. Il gateway accetta richieste anonime (nessuna API key) e rifiuta con HTTP 429 e `FreeUsageLimitError`.
+OpenCode free models are served through the `opencode.ai/inference` gateway. The free limit is not per account: it is tied to an egress IP block (a `/32` IPv4 or a `/64` IPv6) and to the Cloudflare worker. The gateway accepts anonymous requests (no API key) and refuses them with HTTP 429 and `FreeUsageLimitError`.
 
-EmberCode prende i tre punti che nella pratica fanno funzionare o fallire gli altri progetti (OpenHop, LarpCode, opencode-bypass, opencode-hop):
+EmberCode takes the three points that make other projects (OpenHop, LarpCode, opencode-bypass, opencode-hop) work or fail:
 
-1. **l'IP reale non deve mai uscire**;
-2. **al limite si reagisce a livello di trasporto**, ruotando l'uscita e ripetendo la richiesta, invece di sperare che la TUI accetti un "continue" digitato;
-3. **la base resta piccola e nostra**, per poterla sistemare quando il gateway cambia.
+1. **the real IP must never leave**;
+2. **when the limit is hit, it re-registers at transport level**, rotating the egress and repeating the request, instead of hoping the TUI accepts a typed "continue";
+3. **the codebase stays small and ours**, so it can be fixed when the gateway changes.
 
-## Componenti
+## Components
 
 ```
-bin/embercode              launcher (bash): passa tutto a lib/launcher.mjs
-lib/launcher.mjs           decide comando; scarica wgcf, chiede sudo, avvia il root helper
-lib/root-helper.mjs        (root, via sudo) crea namespace + tunnel WARP, controlla la rotazione, lancia la CLI
-lib/egress-check.mjs       controllo IP eseguito dentro il namespace
-lib/warp.mjs               wgcf (registrazione WARP), profili, verifica IP
-lib/guard-ctx.mjs          lato CLI: parla col root helper per /hop e rotazioni automatiche
-lib/cli.mjs                comandi: TUI, run, models, hop, --guard-self-test
-lib/agent.mjs              loop dell'agente, tool call, rotazione/fallback
-lib/provider.mjs           client OpenAI-compatibile: streaming SSE, tool call, errori
+bin/embercode              launcher (bash): hands everything to lib/launcher.mjs
+lib/launcher.mjs           decides the command; downloads wgcf, asks sudo, starts the root helper
+lib/root-helper.mjs        (root, via sudo) creates namespace + WARP tunnel, handles rotation, launches the CLI
+lib/egress-check.mjs       egress IP check run inside the namespace
+lib/warp.mjs               wgcf (WARP registration), profile, IP verification
+lib/guard-ctx.mjs          CLI side: talks to the root helper for /hop and automatic rotations
+lib/cli.mjs                commands: TUI, run, models, hop, --guard-self-test
+lib/agent.mjs              agent loop, tool calls, rotation/fallback
+lib/provider.mjs           OpenAI-compatible client: SSE streaming, tool calls, errors
 lib/tools.mjs              read_file, write_file, edit_file, list_dir, grep, bash
-lib/tui.mjs                interfaccia da terminale
-scripts/install.sh         installazione in ~/.local
-bin/wgcf                   scaricato al primo avvio (non nel pacchetto)
+lib/tui.mjs                terminal interface
+scripts/install.sh         installation into ~/.local
+bin/wgcf                   downloaded on first run (not in the archive)
 ```
 
-## Flusso all'avvio
+## Startup flow
 
 1. `embercode` → `bin/embercode` → `lib/launcher.mjs`.
-2. Comandi locali (`--version`, `help`, `doctor`) non aprono tunnel e non parlano con OpenCode.
-3. Per TUI, `run`, `models`, `hop`:
-   - verifica i comandi di sistema (`ip`, `wg`, `sudo`), scarica `wgcf` se manca;
-   - `sudo -v` chiede la password (una volta) e poi lancia `sudo -n env ... node lib/root-helper.mjs ...`.
-4. `root-helper.mjs`, come root:
-   - legge l'IP locale dal routing (baseline, nessun traffico in rete);
-   - crea il network namespace `embercode-<pid>-<rand>` con `ip netns add`;
-   - registra una **nuova identità WARP** con `wgcf`, risolve l'endpoint e crea l'interfaccia WireGuard nella **rete di casa** (init namespace) con `ip link add ... type wireguard` + `wg setconf`;
-   - sposta l'interfaccia nel namespace isolato (`ip link set ... netns NS`): da questo momento il socket UDP cifrato del tunnel vive nella rete di casa (ha connettivita'), mentre l'interfaccia e i pacchetti in chiaro stanno solo nel namespace;
-   - configura nel namespace indirizzi WARP, MTU, `up`, rotte default e `lo`; niente altre interfacce;
-   - verifica l'IP d'uscita eseguendo `egress-check.mjs` dentro il namespace come utente normale: se coincide con l'IP di casa il tentativo fallisce e si rifà (fino a 3);
-   - avvia un socket di controllo (solo per l'utente, `chmod 666`) per le richieste di rotazione;
-   - lancia la CLI nel namespace: `ip netns exec NS unshare --mount bash -c '... mount --bind resolv.conf /etc/resolv.conf; exec setpriv --reuid UID --regid GID --init-groups node lib/cli.mjs ...'`;
-   - aspetta la fine della CLI, poi `ip netns del NS` e rimuove il socket.
-5. All'uscita il kernel distrugge namespace, interfaccia e tunnel. Non c'è niente da spegnere e non esiste una VPN di sistema.
+2. Local commands (`--version`, `help`, `doctor`) do not open a tunnel and do not talk to OpenCode.
+3. For TUI, `run`, `models`, `hop`:
+   - check system commands (`ip`, `wg`, `sudo`), download `wgcf` if missing;
+   - `sudo -v` asks for the password (once), then launches `sudo -n env ... node lib/root-helper.mjs ...`.
+4. `root-helper.mjs`, as root:
+   - reads the local IP from routing (baseline, no traffic in the network);
+   - creates the network namespace `embercode-<pid>-<rand>` with `ip netns add`;
+   - registers a **new WARP identity** with `wgcf`, resolves the endpoint and creates the WireGuard interface on the **host network** (init namespace) with `ip link add ... type wireguard` + `wg setconf`;
+   - moves the interface into the isolated namespace (`ip link set ... netns NS`): from this moment the tunnel's encrypted UDP socket lives on the host network (where it has connectivity), while the interface and the plaintext packets are only in the namespace;
+   - configures WARP addresses, MTU, `up`, default route and `lo` inside the namespace; no other interface;
+   - verifies the egress IP by running `egress-check.mjs` inside the namespace as a normal user: if it matches the home IP the attempt fails and is retried (up to 3);
+   - starts a control socket for rotation requests, reachable by the user running the CLI;
+   - launches the CLI inside the namespace: `ip netns exec NS unshare --mount bash -c '... mount --bind resolv.conf /etc/resolv.conf; exec setpriv --reuid UID --regid GID --init-groups node lib/cli.mjs ...'`;
+   - waits for the CLI to end, then deletes the namespace and removes the socket.
+5. On exit the kernel destroys namespace, interface and tunnel. There is nothing to turn off and there is no system VPN.
 
-### Perché non un semplice `unshare --net`
+### Why not a simple `unshare --net`
 
-Un network namespace nuovo nasce vuoto: solo `lo`. Un tunnel WireGuard creato lì dentro avrebbe il proprio socket UDP senza alcuna rete fisica da cui uscire (loop su se stesso). Per questo l'interfaccia nasce nella rete di casa e viene spostata dopo: è lo stesso metodo che si usa per mettere una VPN dentro il namespace di un container. Serve root, quindi `embercode` chiede `sudo` una volta per sessione.
+A fresh network namespace starts empty: only `lo`. A WireGuard tunnel created inside it would open its own UDP socket with no physical network to send it through (loop on itself). That is why the interface is created on the host network and moved afterwards: it is the same method used to put a VPN inside a container's namespace. It needs root, so `embercode` asks for `sudo` once per session.
 
-## Flusso di un turno
+## Turn flow
 
-1. L'agente riceve il messaggio e manda `POST /inference/openai/v1/chat/completions` (stream SSE) con header `User-Agent: opencode/<versione>`, `x-opencode-client: opencode`, id sessione/progetto, e **nessuna** Authorization.
-2. Lo stream viene letto come SSE: `delta.reasoning_content` → ragionamento, `delta.content` → testo, `delta.tool_calls` → chiamate assemblate.
-3. I tool vengono eseguiti in locale (solo `bash` chiede permesso) e i risultati tornano come messaggi `role: tool`.
-4. Se arriva 429 / `FreeUsageLimitError`:
-   - la CLI chiede la rotazione al root helper sul socket di controllo;
-   - il helper registra una nuova identità WARP, ricrea l'interfaccia (nasce in init ns, viene spostata nel namespace) e risponde;
-   - la CLI verifica da sola l'IP d'uscita: deve essere nuovo e diverso da quello di casa;
-   - la richiesta viene ripetuta dall'inizio dello step, fino a `maxRotationsPerTurn` per turno (default 5).
-5. Se la rotazione non riesce e il fallback è configurato, la richiesta va al provider OpenAI-compatibile di riserva.
-6. Quando il modello risponde senza tool call, il turno finisce.
+1. The agent receives the message and sends `POST /inference/openai/v1/chat/completions` (SSE stream) with headers `User-Agent: opencode/<version>`, `x-opencode-client: opencode`, session/project ids, and **no** Authorization.
+2. The stream is read as SSE: `delta.reasoning_content` → reasoning, `delta.content` → text, `delta.tool_calls` → assembled calls.
+3. Tools run locally (only `bash` asks for permission) and results go back as `role: tool` messages.
+4. On 429 / `FreeUsageLimitError`:
+   - the CLI asks the root helper for a rotation on the control socket;
+   - the helper registers a new WARP identity, rebuilds the interface (created in the init ns, moved into the namespace) and answers;
+   - the CLI verifies the egress IP itself: it must be new and different from the home IP;
+   - the request is repeated from the start of the step, up to `maxRotationsPerTurn` per turn (default 5).
+5. If rotation cannot recover and a fallback provider is configured, the request goes to the fallback OpenAI-compatible provider.
+6. When the model answers with no tool calls, the turn ends.
 
-## Cosa raccontano i progetti studiati
+## What the studied projects get right and wrong
 
-| Progetto | Pezzo buono | Pezzo fragile |
+| Project | Good side | Fragile side |
 | --- | --- | --- |
-| OpenHop | proxy locale solo per OpenCode + rotazione WARP + fail-closed, test in chat nascosta | legge il log con regex, digita "continue" |
-| Opencode Unlimited / opencode-bypass | rotazione `/64` WARP, Tor, auto-continue | Windows-first, tastiera simulata |
-| opencode-hop | pool di account/key gratuiti ruotati per richiesta | multi-account da mantenere |
-| LarpCode / olliEcode | prompt Auto JB separato, fallback provider, reset locale | fork fermo, app solo Windows, reset identità che senza cambio IP non basta |
-| opencode-free-bridge | identità wire derivata dal commit di OpenCode | non ruota l'IP |
+| OpenHop | local proxy only for OpenCode + WARP rotation + fail-closed, hidden test chat | parses the log with regex, asks the user to type "continue" |
+| OpenCode Unlimited / opencode-bypass | `/64` WARP rotation, Tor, auto-continue | Windows-first, simulated taskbar |
+| opencode-hop | pool of free accounts/keys rotated per request | multi-account to maintain |
+| LarpCode / ollieEcode | separate Auto JB prompt, fallback provider, local reset | frozen fork, Windows-only app, identity reset without IP change is not enough |
+| opencode-free-bridge | wire identity derived from the OpenCode commit | does not rotate the IP |
 
-EmberCode prende: **guardia di rete propria a livello di namespace**, **rotazione a livello di richiesta**, **fallback**, **Auto JB come opzione separata**. Lascia fuori: lo scraping del log di OpenCode, l'iniezione di tasti, la dipendenza da un fork abbandonato.
+EmberCode takes: **its own network guard at namespace level**, **rotation at request level**, **fallback**, **Auto JB as a separate option**. It leaves out: scraping the OpenCode log, fake taskbar, dependency on an abandoned fork.
 
-## Note su Arch Linux
+## Arch Linux notes
 
-- I file scritti dai tool dell'agente restano di proprietà dell'utente reale: la CLI gira come utente normale dentro un namespace di rete di root.
-- I comandi `bash` dell'agente ereditano il namespace di rete: passano da WARP come l'agente.
-- `ip netns exec` richiede `iproute2`; `setpriv` arriva con `util-linux`.
-- Se un giorno `wireguard-tools` desse problemi, il kernel di Arch ha gia' il supporto WireGuard attivo: `embercode doctor` controlla `ip` e `wg`.
+- Files written by the agent tools stay owned by the real user: the CLI runs as a normal user inside a network namespace owned by root.
+- The agent's `bash` commands inherit the network namespace: they go through WARP like the agent.
+- `ip netns exec` needs `iproute2`; `setpriv` comes with `util-linux`.
+- If `wireguard-tools` ever has problems, the Arch kernel already has WireGuard support built in: `embercode doctor` checks `ip` and `wg`.
 
-## Test
+## Tests
 
-- `node --test test/*.test.mjs`: unità su parser SSE, errori di limite, rotazione, fallback, permessi, tool, profili WARP.
-- `embercode doctor --net`: collaudo del tunnel reale (solo su macchina con ip/wg/sudo).
-- TUI e agente sono testati in una pty con un server finto.
+- No automated test suite is shipped in this repository yet; `npm test` runs `node --test` and currently finds no test files.
+- `embercode doctor --net`: real tunnel check (only on a machine with `ip`/`wg`/`sudo`).
+- TUI and agent were tested in a pty against a mock server.
