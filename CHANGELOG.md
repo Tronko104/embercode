@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.2.1 - 2026-12-21
+
+Second-pass security hardening of the root/user boundary.
+
+- Root-side commands (`ip`, `wg`, `mount`, `setpriv`, `unshare`, `bash`, `node`)
+  are resolved only in fixed system folders and must be root-owned and not
+  writable by group or others. The user's PATH is no longer passed to the root
+  helper and every root-side child runs with a fixed PATH.
+- The script run inside the mount namespace is now static: paths, ids and
+  binaries are passed as positional arguments, never interpolated into shell
+  code.
+- `EMBERCODE_HOME` must be the user's existing private folder
+  (`~/.embercode`, owned by the user, mode 0700). The helper never creates,
+  chowns or chmods a user-supplied path; it only chowns the socket it created.
+- `wgcf` is copied into a fresh root-owned private temp folder, verified there
+  and executed from that copy, closing the check/use race on the user-writable
+  file.
+- The egress check runs the root-owned copy in
+  `/usr/local/libexec/embercode/egress-check.mjs` and a root-owned node binary.
+- File tools now resolve symlinks component by component with `lstat`, so
+  dangling symlinks and symlink chains that point outside the folder are
+  rejected.
+- New tests for PATH handling, shell metacharacters in paths, untrusted
+  `EMBERCODE_HOME`, wgcf swapping, dangling symlinks and static helper checks.
+
 ## 0.2.0 - 2026-12-21
 
 Security and reliability hardening. No user-facing feature changed.
