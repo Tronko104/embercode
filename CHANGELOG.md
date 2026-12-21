@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.8 - 2026-12-21
+
+Faster recovery from the free gateway limit, measured on the real gateway.
+
+- A 429 `FreeUsageLimitError` is now retried immediately (2 quick retries, 400 ms
+  apart, each with a fresh client identity) before any IP rotation. The gateway
+  often refuses one request and serves the next one, so most limits clear in
+  under a second instead of waiting for a new tunnel.
+- After the quick retries, the guard rotates the WARP identity and IP as before,
+  then the quick retries are available again for the new IP.
+- `hopTimeoutMs` default 14000 -> 6000 and `limitBudgetMs` 75000 -> 60000, so a
+  broken hop cannot stall a turn for long.
+- New config: `quickRetries` (default 2) and `quickRetryMs` (default 400).
+- Measured here: the VM IP hit the limit (`retry-after` 3677 s), a fresh WARP IP
+  answered 200 in 6 s, the direct IP kept getting 429.
+- 53 tests.
+
 ## 0.2.7 - 2026-12-21
 
 Free gateway requests now get real answers instead of `FreeUsageLimitError`.
