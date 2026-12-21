@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.4.0 - 2026-12-21
+
+WARP first, VPN Gate as the fallback exit: the guard now has two ways out.
+
+- New `lib/vpngate.mjs`: reads the public VPN Gate server list (api/iphone),
+  cleans each OpenVPN config (drops `redirect-gateway`, routes and DNS options,
+  keeps remote/proto/cipher and the inline keys) and hands out untried servers.
+- New guard exit in `lib/root-net.mjs`: up to 4 OpenVPN tunnels to different VPN
+  Gate servers are opened at the same time on the host network; the first one
+  that completes the handshake is moved into the namespace, gets the pushed
+  `ifconfig` and a default route, is checked by the egress test, and the others
+  are stopped. The race is what makes it practical: servers that refuse answer
+  AUTH_FAILED after 7-8 s, good ones open in 2-7 s.
+- `gateAfter` (default 2): the first hops rotate WARP; after that, the rotation
+  asks for the VPN Gate exit. `gateAfter: 0` uses VPN Gate at the first limit.
+  `gateHopTimeoutMs` (default 30000) gives a VPN Gate hop more time than a WARP
+  hop. `limitBudgetMs` default 120000.
+- The agent treats a timed-out hop (and the "bun transport failed: aborted" case
+  of it) as a hop timeout and rotates, instead of crashing.
+- If WARP does not come up at startup and `openvpn` is installed, a VPN Gate
+  tunnel is tried. If VPN Gate cannot open a tunnel during a rotation, WARP is
+  put back, so the guard is never left without a network.
+- `openvpn` is a new optional dependency (Arch: `sudo pacman -S openvpn`);
+  `embercode doctor` reports it. Without it only WARP is used.
+- Tested in the VM: the guard switches to VPN Gate after 2 WARP hops, opens
+  `219.100.37.246` and receives the gateway answer through that tunnel. Note:
+  in the evening of 2026-12-21 the free gateway was answering 429 on almost
+  every address tried, WARP and VPN Gate alike.
+- 62 tests.
+
 ## 0.2.9 - 2026-12-21
 
 Limit recovery that survives a repeated WARP address.
