@@ -58,6 +58,26 @@ test("symlinks pointing outside the folder are rejected", () => {
   assert.equal(list.ok, false)
 })
 
+test("dangling symlinks pointing outside the folder are rejected", () => {
+  const { root, proj } = setup()
+  fs.symlinkSync(path.join(root, "created-outside.txt"), path.join(proj, "dangling.txt"))
+  fs.symlinkSync(path.join(root, "missing-dir"), path.join(proj, "dangling-dir"))
+  const write = toolWriteFile(proj, { path: "dangling.txt", content: "x" })
+  assert.equal(write.ok, false)
+  assert.equal(fs.existsSync(path.join(root, "created-outside.txt")), false)
+  const writeDir = toolWriteFile(proj, { path: "dangling-dir/file.txt", content: "x" })
+  assert.equal(writeDir.ok, false)
+  assert.equal(fs.existsSync(path.join(root, "missing-dir")), false)
+  const read = toolReadFile(proj, { path: "dangling.txt" })
+  assert.equal(read.ok, false)
+  // A chain of symlinks that ends outside the folder is rejected too.
+  fs.symlinkSync("dangling.txt", path.join(proj, "chain.txt"))
+  assert.throws(() => resolvePath(proj, "chain.txt"), /symlink|outside/)
+  // A dangling symlink that stays inside the folder is allowed.
+  fs.symlinkSync("future.txt", path.join(proj, "inside-link.txt"))
+  assert.equal(resolvePath(proj, "inside-link.txt"), path.join(fs.realpathSync(proj), "future.txt"))
+})
+
 test("read, write, edit, list and grep work inside the folder", () => {
   const { proj } = setup()
   const read = toolReadFile(proj, { path: "src/a.txt" })
