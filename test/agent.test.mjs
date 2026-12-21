@@ -60,7 +60,7 @@ test("a 429 limit triggers rotation and retries the step", async () => {
   try {
     let rotations = 0
     const agent = new Agent({
-      config: cloneConfig(),
+      config: cloneConfig({ quickRetries: 0 }),
       cwd: process.cwd(),
       rotateFn: async () => {
         rotations++
@@ -89,7 +89,7 @@ test("a generic 403 does not rotate and is thrown", async () => {
   try {
     let rotations = 0
     const agent = new Agent({
-      config: cloneConfig(),
+      config: cloneConfig({ quickRetries: 0 }),
       cwd: process.cwd(),
       rotateFn: async () => {
         rotations++
@@ -134,7 +134,7 @@ test("a timed out hop rotates and retries instead of crashing", async () => {
     let rotations = 0
     const notices = []
     const agent = new Agent({
-      config: cloneConfig({ hopTimeoutMs: 4000 }),
+      config: cloneConfig({ hopTimeoutMs: 4000, quickRetries: 0 }),
       cwd: process.cwd(),
       identity: null,
       rotateFn: async () => {
@@ -148,6 +148,84 @@ test("a timed out hop rotates and retries instead of crashing", async () => {
     assert.equal(calls, 3)
     assert.equal(result.text, "ok")
     assert.ok(notices.some((n) => /hop 1 timed out/.test(n)))
+  } finally {
+    if (oldBase === undefined) delete process.env.EMBERCODE_BASE_URL
+    else process.env.EMBERCODE_BASE_URL = oldBase
+    server.close()
+  }
+})
+
+test("a burst 429 is retried quickly without paying for a new IP", async () => {
+  let calls = 0
+  const { server, url } = await startServer((req, res) => {
+    calls++
+    if (calls === 1) {
+      res.writeHead(429, { "content-type": "application/json" })
+      res.end(JSON.stringify({ error: { message: "FreeUsageLimitError" } }))
+      return
+    }
+    res.writeHead(200, { "content-type": "text/event-stream" })
+    res.end('data: {"choices":[{"delta":{"content":"quick"}}]}\ndata: [DONE]\n\n')
+  })
+  const oldBase = process.env.EMBERCODE_BASE_URL
+  process.env.EMBERCODE_BASE_URL = `${url}/v1`
+  try {
+    let rotations = 0
+    const notices = []
+    const started = Date.now()
+    const agent = new Agent({
+      config: cloneConfig({ quickRetries: 3, quickRetryMs: 100 }),
+      cwd: process.cwd(),
+      identity: null,
+      rotateFn: async () => {
+        rotations++
+        return { ok: true, ip: "203.0.113.9" }
+      },
+      callbacks: { onNotice: (t) => notices.push(t) }
+    })
+    const result = await agent.requestStep()
+    assert.equal(rotations, 0)
+    assert.equal(calls, 2)
+    assert.equal(result.text, "quick")
+    assert.ok(Date.now() - started < 3000)
+    assert.ok(notices.some((n) => /quick retry 1\/3/.test(n)))
+  } finally {
+    if (oldBase === undefined) delete process.env.EMBERCODE_BASE_URL
+    else process.env.EMBERCODE_BASE_URL = oldBase
+    server.close()
+  }
+})
+
+test("after the quick retries the IP is rotated and the step goes on", async () => {
+  let calls = 0
+  const { server, url } = await startServer((req, res) => {
+    calls++
+    if (calls <= 3) {
+      res.writeHead(429, { "content-type": "application/json" })
+      res.end(JSON.stringify({ error: { message: "FreeUsageLimitError" } }))
+      return
+    }
+    res.writeHead(200, { "content-type": "text/event-stream" })
+    res.end('data: {"choices":[{"delta":{"content":"after rotate"}}]}\ndata: [DONE]\n\n')
+  })
+  const oldBase = process.env.EMBERCODE_BASE_URL
+  process.env.EMBERCODE_BASE_URL = `${url}/v1`
+  try {
+    let rotations = 0
+    const agent = new Agent({
+      config: cloneConfig({ quickRetries: 2, quickRetryMs: 50 }),
+      cwd: process.cwd(),
+      identity: null,
+      rotateFn: async () => {
+        rotations++
+        return { ok: true, ip: "203.0.113.10" }
+      },
+      callbacks: {}
+    })
+    const result = await agent.requestStep()
+    assert.equal(rotations, 1)
+    assert.equal(calls, 4)
+    assert.equal(result.text, "after rotate")
   } finally {
     if (oldBase === undefined) delete process.env.EMBERCODE_BASE_URL
     else process.env.EMBERCODE_BASE_URL = oldBase
