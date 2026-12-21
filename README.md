@@ -4,14 +4,14 @@ EmberCode is a terminal coding agent for Linux. You run `embercode` in a project
 
 Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnel and the helper processes are destroyed by the kernel.
 
-Current version: 0.1.0. Terminal only (CLI + full-screen TUI), built for Arch Linux.
+Current version: 0.2.0. Terminal only (CLI + full-screen TUI), built for Arch Linux.
 
 ## What it does
 
 - **Terminal UI**: chat with the agent, streamed text and reasoning, visible tool calls, permission prompts for shell commands, slash commands.
 - **Network guard on startup**: `embercode` creates a new network namespace and starts the agent inside it only after a working WARP tunnel is up. If the tunnel fails, nothing starts.
 - **WireGuard done properly**: the interface is created on the host network (where the tunnel's UDP socket has connectivity), configured, and then moved into the isolated namespace, which has only `lo` and the tunnel. The agent and its shell commands run in the namespace as a normal user, with no real network interface.
-- **Fail-closed**: if the tunnel drops, the namespace has no route and no traffic leaves with the real IP. DNS inside the namespace points to 1.1.1.1 via a private bind mount of `resolv.conf`.
+- **Isolated**: the namespace has only `lo` and the WARP interface. At startup the guard records the real public IPv4 and IPv6 addresses on the host network, then checks that both addresses inside the namespace are different. A leak fails the start. DNS inside the namespace points to 1.1.1.1 via a private bind mount of `resolv.conf`.
 - **Automatic cleanup**: on exit the kernel destroys the namespace together with the tunnel, the mount and the guard process. No system VPN to turn off.
 - **Rotation on limits**: when the free gateway answers `FreeUsageLimitError` / HTTP 429, the guard process registers a new WARP identity (new /32 or /64), rebuilds the tunnel and the request is sent again automatically. No typed "continue".
 - **OpenCode free models**: uses the anonymous OpenCode gateway (`https://opencode.ai/inference/openai/v1`), with no account and no API key. The model list is fetched live and filtered to free models with tool support, with a bundled fallback list.
@@ -23,7 +23,7 @@ Current version: 0.1.0. Terminal only (CLI + full-screen TUI), built for Arch Li
 
 - Node.js 20 or newer
 - Arch Linux packages: `iproute2` (`ip`), `wireguard-tools` (`wg`), `sudo`, `util-linux` (`setpriv`), `curl` (only to download `wgcf` on first run)
-- `wgcf` is downloaded automatically into `bin/wgcf` on first run
+- `wgcf` (pinned to version 2.3.1) is downloaded automatically into `bin/wgcf` on first run and checked against its pinned SHA-256
 
 ```bash
 sudo pacman -S nodejs npm iproute2 wireguard-tools sudo util-linux curl
@@ -39,14 +39,22 @@ From a checkout or source archive:
 ./scripts/install.sh
 ```
 
-The script copies everything into `~/.local/share/embercode` and creates the symlink `~/.local/bin/embercode` (no sudo). Then check everything with `embercode doctor`.
+The script copies everything into `~/.local/share/embercode` and creates the symlink `~/.local/bin/embercode` (no sudo).
+
+Then install the privileged guard helper once. It goes into `/usr/local/libexec/embercode`, owned by root and read-only:
+
+```bash
+sudo ~/.local/share/embercode/scripts/install-root-helper.sh
+```
+
+The guard starts only from that root-owned copy and refuses to run if the folder is missing or writable by the user. Then check everything with `embercode doctor`.
 
 ## Usage
 
 ```bash
 embercode                     # TUI in the current folder
 embercode ~/projects/app      # TUI in a specific folder
-embercode run "fix the bug in main.ts"   # single shot, prints the result
+embercode run "fix the bug in main.ts"   # single shot, prints the result (bash is denied unless autoApprove is true)
 embercode models              # list free models (goes through the guard)
 embercode hop                 # rotate the tunnel and change IP
 embercode doctor              # check dependencies, config and permissions
@@ -66,7 +74,7 @@ embercode doctor --net        # full test: IP inside vs outside, gateway reachab
 | `/clear` | clear the conversation |
 | `/quit` | exit |
 
-Keys: Enter sends, PgUp/PgDn scroll, Ctrl+C interrupts the turn (or clears the line, or exits), Ctrl+D exits. For `bash` commands the agent asks for permission: `y` once, `a` always in this session, `n` no.
+Keys: Enter sends, PgUp/PgDn scroll, Ctrl+C interrupts the turn (or clears the line, or exits), Ctrl+D exits. For `bash` commands the agent asks for permission: `y` once, `a` always in this session, `n` no. In `embercode run` there is no prompt: bash is denied unless `autoApprove` is set to `true` in the config. File tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `grep`) are confined to the working folder: paths outside it, `..` and symlinks that point outside are rejected.
 
 ## Configuration
 
@@ -76,7 +84,7 @@ Keys: Enter sends, PgUp/PgDn scroll, Ctrl+C interrupts the turn (or clears the l
 {
   "model": "deepseek-v4.1-flash-free",
   "maxSteps": 40,
-  "autoApprove": false,
+  "autoApprove": false,          // true allows bash without asking (also in `run`)
   "rotateOnLimit": true,
   "maxRotationsPerTurn": 5,
   "autoJailbreak": { "enabled": false, "prompt": "" },
@@ -86,13 +94,21 @@ Keys: Enter sends, PgUp/PgDn scroll, Ctrl+C interrupts the turn (or clears the l
 
 ## Network and privacy notes
 
-- `embercode` talks to Cloudflare (`api.cloudflareclient.com`, `engage.cloudflareclient.com`) and to `api.ipify.org` (plus fallbacks) to check the egress IP; `wgcf` is downloaded from GitHub on first run.
+- `embercode` talks to Cloudflare (`api.cloudflareclient.com`, `engage.cloudflareclient.com`) and to public echo services (`api.ipify.org`, `ipv4.icanhazip.com`, `api6.ipify.org`, `v6.ident.me`) to measure the real IP before the tunnel and the tunnel IP inside it; `wgcf` 2.3.1 is downloaded from GitHub on first run and verified with a pinned SHA-256.
+- The root helper is installed root-owned in `/usr/local/libexec/embercode`; the user cannot change the code that runs with `sudo`.
+- The control socket for rotation lives in the private `~/.embercode` folder (`0700`), is owned by you (`0600`), and requires a random token generated for each run.
 - WARP registration leaves with your real IP toward Cloudflare, never toward OpenCode. Once the tunnel is up, all agent traffic (OpenCode gateway, DNS, shell commands run by the agent) goes through WARP.
 - Everything the guard process does is visible and commented in `lib/root-helper.mjs`: create namespace and interface, configure the tunnel, handle rotation, destroy everything on exit.
 - The OpenCode free gateway is anonymous and rate-limited per egress IP address: this is the reason for the guard and the rotation. Use it for personal use only.
 - Auto JB is just a prompt: it does not touch the network side.
 
 ## Development
+
+```bash
+npm test    # unit tests (Node test runner)
+```
+
+Manual run without the guard:
 
 ```bash
 EMBERCODE_NO_GUARD=1 EMBERCODE_BASE_URL=http://127.0.0.1:8765/v1 ./bin/embercode run "hello"
