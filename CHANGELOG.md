@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.9 - 2026-12-21
+
+Limit recovery that survives a repeated WARP address.
+
+- The guard no longer gives up when WARP hands out the same IP again: it asks
+  for another rotation (up to 3 per call) before reporting a failure.
+- When a rotation still fails, the agent keeps trying while attempts remain
+  instead of stopping on the first error. With 5-8 hops this means a few
+  seconds to land on a clean Cloudflare address.
+- Verified end to end on a real tunnel: a run that started on an already
+  limited WARP IP did quick retry 1/2, 2/2, rotated once to a new address and
+  answered `ok` in about 4 seconds of recovery.
+- 53 tests.
+
 ## 0.2.8 - 2026-12-21
 
 Faster recovery from the free gateway limit, measured on the real gateway.
