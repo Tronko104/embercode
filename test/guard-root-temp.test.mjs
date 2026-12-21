@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { safeTempBase, makeRootDir } from "../lib/guard-sec.mjs"
 
@@ -18,7 +19,9 @@ test("root temp folders come from a fixed trusted base, not TMPDIR", () => {
     if (saved === undefined) delete process.env.TMPDIR
     else process.env.TMPDIR = saved
   }
-  const dir = makeRootDir("embercode-test-", 0o711, base, me)
+  // Root can write in /run; a normal user (like CI) uses its own temp folder.
+  const writable = me === 0 ? base : os.tmpdir()
+  const dir = makeRootDir("embercode-test-", 0o711, writable, me)
   const stat = fs.lstatSync(dir)
   assert.equal(stat.isDirectory(), true)
   assert.equal(stat.mode & 0o777, 0o711)
