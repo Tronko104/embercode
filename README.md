@@ -4,7 +4,7 @@ EmberCode is a terminal coding agent for Linux. You run `embercode` in a project
 
 Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnel and the helper processes are destroyed by the kernel.
 
-Current version: 0.2.2. Terminal only (CLI + full-screen TUI), built for Arch Linux.
+Current version: 0.2.4. Terminal only (CLI + full-screen TUI), built for Arch Linux.
 
 ## What it does
 
@@ -33,7 +33,17 @@ On the first guarded command, `sudo` asks for your password: it is needed to cre
 
 ## Installation
 
-From a checkout or source archive:
+### One command (Arch Linux)
+
+Paste this in a terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Tronko104/embercode/main/scripts/install-online.sh | bash
+```
+
+It installs the system packages with `pacman`, downloads the latest code, installs EmberCode and the root helper, and adds `~/.local/bin` to your PATH if needed. It asks for your sudo password twice: once for `pacman`, once for the helper. While you type it nothing appears on screen.
+
+### From a checkout or source archive
 
 ```bash
 ./scripts/install.sh
@@ -121,4 +131,7 @@ EMBERCODE_NO_GUARD=1 EMBERCODE_BASE_URL=http://127.0.0.1:8765/v1 ./bin/embercode
 ```bash
 ~/.local/share/embercode/scripts/uninstall.sh          # removes CLI and symlink, keeps ~/.embercode
 ~/.local/share/embercode/scripts/uninstall.sh --purge  # also removes ~/.embercode
+
+# the privileged root helper is separate (asks for sudo):
+~/.local/share/embercode/scripts/uninstall-root-helper.sh
 ```
