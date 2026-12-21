@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.4 - 2026-12-21
+
+Fail-closed follow-ups from the v0.2.3 review.
+
+- `stageVerifiedExecutable()` no longer falls back to `os.tmpdir()` for root:
+  if no trusted temp base is available, it throws and the tunnel does not start.
+- `isNoexecPath()` treats an unreadable `/proc/self/mountinfo` as unsafe, so
+  `safeTempBase()` skips that folder instead of accepting it unchecked.
+- `install-root-helper.sh` removes stale `.mjs` files from older versions so
+  `/usr/local/libexec/embercode` matches the installed file list.
+- New tests for the fail-closed paths. 37 tests.
+
 ## 0.2.3 - 2026-12-21
 
 Small follow-ups from the v0.2.2 review.
