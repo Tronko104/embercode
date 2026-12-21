@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.5 - 2026-12-21
+
+Fixes found by a real end-to-end test on a clean VM (Debian 12, non-root user).
+
+- Fix: `lib/cli.mjs` was only exporting `cliMain` and never calling it when
+  started inside the network namespace. Guarded commands (`embercode`,
+  `run`, `models`, `hop`, `doctor --net`) exited 0 without doing anything.
+  It now runs `cliMain` when executed directly, and still does not run when
+  imported by the launcher.
+- Fix: `guard-resolv.conf` was mode 0600 root-owned, so the unprivileged CLI
+  could not read it and DNS inside the guard failed. It is now 0644 (it only
+  contains the two nameserver lines).
+- Fix: on SIGTERM/SIGINT the root helper now kills the child, removes the
+  namespace, the tunnel interface, the control socket and the temp folders.
+- `install-online.sh` detects the package manager (pacman, apt, dnf, yum,
+  zypper, apk) instead of assuming Arch.
+- New tests for the CLI entry point and the resolv script. 39 tests.
+
 ## 0.2.4 - 2026-12-21
 
 Fail-closed follow-ups from the v0.2.3 review.
@@ -30,8 +48,8 @@ Third-pass hardening of the root/user boundary.
 
 - `guard-resolv.conf` is no longer created in `~/.embercode`: it lives in a
   root-owned private temp folder (`0700`), so the user cannot plant a symlink
-  there. The static namespace script removes any stale entry, writes the file,
-  sets `0600` and bind-mounts it; no `chown` is needed.
+  there. The static namespace script removes any stale entry, writes the file
+  and bind-mounts it; no `chown` is needed.
 - The control socket now lives in a root-owned folder (`/run`, mode `0711`:
   traversable by the user, not writable), so the user cannot remove or replace
   the socket after the check. The socket itself is still owned by the user
