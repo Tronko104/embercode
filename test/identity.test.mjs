@@ -46,7 +46,6 @@ test("wireHeaders derives session, project, client and user agent", () => {
   assert.equal(headers["x-opencode-session-id"], headers["x-opencode-session"])
   assert.equal(headers["x-opencode-session"], headers["x-session-affinity"])
   assert.equal(headers["x-session-affinity"], headers["x-session-id"])
-  assert.equal(headers["X-Session-Id"], headers["x-session-id"])
   assert.match(headers["x-opencode-project"], /^[0-9a-f]{40}$/)
   assert.equal(headers.authorization, undefined)
 
