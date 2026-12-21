@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.6 - 2026-12-21
+
+Limit rotation rebuilt from the Oobliterated reverse engineering notes.
+
+- New `lib/identity.mjs`: random client fingerprint (`~/.embercode/fingerprint.json`:
+  nonce, user agent, `oc-xxxxxx` client label, stamp) and derived wire headers
+  for opencode.ai hosts (`ses_` session id, sha1 project id) with a fresh
+  `#hop-N` seed for each limit hop.
+- On a free usage limit the agent rotates its identity and the egress IP, forces
+  `Authorization: Bearer public` for 15 minutes on quota errors, and retries up
+  to 8 hops (`maxRotationsPerTurn`) inside a 75 s budget (`limitBudgetMs`) with a
+  14 s timeout per hop (`hopTimeoutMs`).
+- Config: `rotateIdentity` (default true), `maxRotationsPerTurn` 8,
+  `limitBudgetMs` 75000, `hopTimeoutMs` 14000.
+- New identity tests. 45 tests.
+
 ## 0.2.5 - 2026-12-21
 
 Fixes found by a real end-to-end test on a clean VM (Debian 12, non-root user).
