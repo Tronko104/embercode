@@ -75,7 +75,7 @@ echo "  sudo $DEST/scripts/install-root-helper.sh"
 
 echo ""
 echo "System dependencies for the network guard (one time):"
-echo "  sudo pacman -S nodejs iproute2 wireguard-tools sudo util-linux curl"
+echo "  sudo pacman -S nodejs iproute2 wireguard-tools sudo util-linux curl openvpn"
 echo "  (curl is only used to download wgcf on first run; the binary is checked against a pinned SHA-256)"
 echo ""
 case ":$PATH:" in
