@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# EmberCode launcher: ogni comando che parla col modello passa dalla guardia di rete.
+# EmberCode launcher: every command that talks to the model goes through the network guard.
 set -euo pipefail
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"

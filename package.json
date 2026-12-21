@@ -1,15 +1,15 @@
 {
   "name": "embercode",
   "version": "0.1.0",
-  "description": "EmberCode CLI: Linux-first coding agent with a VPN-first network guard.",
+  "description": "EmberCode CLI: a Linux-first terminal coding agent that routes model traffic through an isolated WireGuard tunnel with automatic IP rotation.",
   "type": "module",
-  "private": true,
+  "private": false,
   "license": "MIT",
   "bin": {
     "embercode": "bin/embercode"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"
