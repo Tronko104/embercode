@@ -4,7 +4,7 @@ EmberCode is a terminal coding agent for Linux. You run `embercode` in a project
 
 Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnel and the helper processes are destroyed by the kernel.
 
-Current version: 0.2.8. Terminal only (CLI + full-screen TUI), built for Arch Linux.
+Current version: 0.2.9. Terminal only (CLI + full-screen TUI), built for Arch Linux.
 
 ## What it does
 
@@ -13,7 +13,7 @@ Current version: 0.2.8. Terminal only (CLI + full-screen TUI), built for Arch Li
 - **WireGuard done properly**: the interface is created on the host network (where the tunnel's UDP socket has connectivity), configured, and then moved into the isolated namespace, which has only `lo` and the tunnel. The agent and its shell commands run in the namespace as a normal user, with no real network interface.
 - **Isolated**: the namespace has only `lo` and the WARP interface. At startup the guard records the real public IPv4 and IPv6 addresses on the host network, then checks that both addresses inside the namespace are different. A leak fails the start. DNS inside the namespace points to 1.1.1.1 via a private bind mount of `resolv.conf`.
 - **Automatic cleanup**: on exit the kernel destroys the namespace together with the tunnel, the mount and the guard process. No system VPN to turn off.
-- **Rotation on limits**: when the free gateway answers `FreeUsageLimitError` / HTTP 429, EmberCode retries right away (2 quick retries, 400 ms apart, with a fresh identity) because most 429s clear in a moment; if the limit stays, the guard process registers a new WARP identity (new /32 or /64), rebuilds the tunnel and the request is sent again automatically. No typed "continue".
+- **Rotation on limits**: when the free gateway answers `FreeUsageLimitError` / HTTP 429, EmberCode retries right away (2 quick retries, 400 ms apart, with a fresh identity) because most 429s clear in a moment; if the limit stays, the guard process registers a new WARP identity (new /32 or /64), rebuilds the tunnel and the request is sent again automatically. If WARP hands out the same IP again the guard asks for another one, and the agent keeps rotating while attempts remain. No typed "continue".
 - **OpenCode free models**: uses the anonymous OpenCode gateway (`https://opencode.ai/inference/openai/v1`), with no account and no API key. Requests carry the official CLI headers, environment block and tool definitions, and are sent through a bundled Bun runtime (the gateway refuses other HTTP stacks and incomplete requests with `FreeUsageLimitError`). The model list is fetched live and filtered to free models with tool support, with a bundled fallback list.
 - **Fallback**: an optional OpenAI-compatible provider (base URL, API key, model) can be configured as a backup.
 - **Auto JB**: an optional extra prompt appended to the system prompt.
