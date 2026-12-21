@@ -2,18 +2,18 @@
 
 EmberCode is a terminal coding agent for Linux. You run `embercode` in a project folder and talk to an AI model that can read files, edit code, search the tree and run shell commands.
 
-Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnel and the helper processes are destroyed by the kernel.
+Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP, with a public VPN Gate server over OpenVPN as the fallback exit when WARP hands out addresses the free gateway already limits. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnels and the helper processes are destroyed by the kernel.
 
-Current version: 0.2.9. Terminal only (CLI + full-screen TUI), built for Arch Linux.
+Current version: 0.4.0. Terminal only (CLI + full-screen TUI), built for Arch Linux.
 
 ## What it does
 
 - **Terminal UI**: chat with the agent, streamed text and reasoning, visible tool calls, permission prompts for shell commands, slash commands.
-- **Network guard on startup**: `embercode` creates a new network namespace and starts the agent inside it only after a working WARP tunnel is up. If the tunnel fails, nothing starts.
+- **Network guard on startup**: `embercode` creates a new network namespace and starts the agent inside it only after a working WARP tunnel is up. If WARP does not come up, a VPN Gate tunnel is tried before giving up.
 - **WireGuard done properly**: the interface is created on the host network (where the tunnel's UDP socket has connectivity), configured, and then moved into the isolated namespace, which has only `lo` and the tunnel. The agent and its shell commands run in the namespace as a normal user, with no real network interface.
 - **Isolated**: the namespace has only `lo` and the WARP interface. At startup the guard records the real public IPv4 and IPv6 addresses on the host network, then checks that both addresses inside the namespace are different. A leak fails the start. DNS inside the namespace points to 1.1.1.1 via a private bind mount of `resolv.conf`.
 - **Automatic cleanup**: on exit the kernel destroys the namespace together with the tunnel, the mount and the guard process. No system VPN to turn off.
-- **Rotation on limits**: when the free gateway answers `FreeUsageLimitError` / HTTP 429, EmberCode retries right away (2 quick retries, 400 ms apart, with a fresh identity) because most 429s clear in a moment; if the limit stays, the guard process registers a new WARP identity (new /32 or /64), rebuilds the tunnel and the request is sent again automatically. If WARP hands out the same IP again the guard asks for another one, and the agent keeps rotating while attempts remain. No typed "continue".
+- **Rotation on limits**: when the free gateway answers `FreeUsageLimitError` / HTTP 429, EmberCode retries right away (2 quick retries, 400 ms apart, with a fresh identity) because most 429s clear in a moment; if the limit stays, the guard process registers a new WARP identity (new /32 or /64), rebuilds the tunnel and the request is sent again automatically. If WARP keeps giving addresses the gateway already limits, the guard switches to a public **VPN Gate** server over OpenVPN (`gateAfter`, default 2 hops after the first) and goes on rotating between servers. No typed "continue".
 - **OpenCode free models**: uses the anonymous OpenCode gateway (`https://opencode.ai/inference/openai/v1`), with no account and no API key. Requests carry the official CLI headers, environment block and tool definitions, and are sent through a bundled Bun runtime (the gateway refuses other HTTP stacks and incomplete requests with `FreeUsageLimitError`). The model list is fetched live and filtered to free models with tool support, with a bundled fallback list.
 - **Fallback**: an optional OpenAI-compatible provider (base URL, API key, model) can be configured as a backup.
 - **Auto JB**: an optional extra prompt appended to the system prompt.
@@ -24,10 +24,11 @@ Current version: 0.2.9. Terminal only (CLI + full-screen TUI), built for Arch Li
 - Node.js 20 or newer
 - Bun 1.5.0 (installed automatically into `~/.local/share/embercode/vendor/bun` by `scripts/install.sh`, pinned SHA-256; set `EMBERCODE_BUN` to use another copy)
 - Arch Linux packages: `iproute2` (`ip`), `wireguard-tools` (`wg`), `sudo`, `util-linux` (`setpriv`), `curl` (downloads `wgcf` and Bun on first install), `unzip`
+- `openvpn` (optional): enables the VPN Gate fallback exit. Without it EmberCode only uses WARP
 - `wgcf` (pinned to version 2.3.1) is downloaded automatically into `bin/wgcf` on first run and checked against its pinned SHA-256
 
 ```bash
-sudo pacman -S nodejs npm iproute2 wireguard-tools sudo util-linux curl
+sudo pacman -S nodejs npm iproute2 wireguard-tools sudo util-linux curl openvpn
 ```
 
 On the first guarded command, `sudo` asks for your password: it is needed to create the network namespace and the WireGuard interface. It is asked once per session.
@@ -101,8 +102,10 @@ Keys: Enter sends, PgUp/PgDn scroll, Ctrl+C interrupts the turn (or clears the l
   "rotateIdentity": true,     // new client identity on every limit hop
   "quickRetries": 2,          // fast retries before paying for a new IP
   "quickRetryMs": 400,        // pause between those retries
-  "limitBudgetMs": 60000,     // total time budget for the limit hops
-  "hopTimeoutMs": 6000,       // timeout for each retry request
+  "limitBudgetMs": 120000,    // total time budget for the limit hops
+  "hopTimeoutMs": 6000,       // timeout for each retry request (WARP)
+  "gateHopTimeoutMs": 30000,  // timeout for a retry request through VPN Gate
+  "gateAfter": 2,             // after this many hops VPN Gate takes over (0 = at the first limit)
   "autoJailbreak": { "enabled": false, "prompt": "" },
   "fallback": { "enabled": false, "baseURL": "", "apiKey": "", "model": "" }
 }
@@ -113,9 +116,9 @@ Keys: Enter sends, PgUp/PgDn scroll, Ctrl+C interrupts the turn (or clears the l
 - `embercode` talks to Cloudflare (`api.cloudflareclient.com`, `engage.cloudflareclient.com`) and to public echo services (`api.ipify.org`, `ipv4.icanhazip.com`, `api6.ipify.org`, `v6.ident.me`) to measure the real IP before the tunnel and the tunnel IP inside it; `wgcf` 2.3.1 is downloaded from GitHub on first run and verified with a pinned SHA-256.
 - The root helper is installed root-owned in `/usr/local/libexec/embercode`; the user cannot change the code that runs with `sudo`. Root-side commands are looked up only in fixed system folders (root-owned, not writable by others), and paths reach the namespace script as arguments, never as shell code. `wgcf` is copied to a root-only temp folder and the copy is verified and run. The egress check uses the root-owned copy of `egress-check.mjs`.
 - The control socket for rotation lives in a root-owned temp folder (`0711`: the helper creates it, you can connect but not add or replace files), is owned by you (`0600`), and requires a random token generated for each run. The namespace `resolv.conf` file and the staged `wgcf` copy are also created in root-owned folders, never in `~/.embercode`.
-- WARP registration leaves with your real IP toward Cloudflare, never toward OpenCode. Once the tunnel is up, all agent traffic (OpenCode gateway, DNS, shell commands run by the agent) goes through WARP.
+- WARP registration leaves with your real IP toward Cloudflare, never toward OpenCode. Once the tunnel is up, all agent traffic (OpenCode gateway, DNS, shell commands run by the agent) goes through WARP. The VPN Gate fallback downloads the public server list from `vpngate.net` and opens OpenVPN to the chosen server with the host network; after that all agent traffic goes through that tunnel. If you do not want the fallback, do not install `openvpn` or set `gateAfter` higher than `maxRotationsPerTurn`.
 - Everything the guard process does is visible and commented in `lib/root-helper.mjs`, `lib/root-net.mjs` and `lib/root-control.mjs`: create namespace and interface, configure the tunnel, handle rotation, destroy everything on exit.
-- The OpenCode free gateway is anonymous and rate-limited per egress IP address: this is the reason for the guard and the rotation. On a limit error the agent also retries with a fresh client identity (random fingerprint in `~/.embercode/fingerprint.json`, derived session/project headers, a fresh `#hop-N` seed per attempt). Use it for personal use only.
+- The OpenCode free gateway is anonymous and rate-limited per egress IP address: this is the reason for the guard and the rotation. On a limit error the agent also rotates its client identity (random fingerprint in `~/.embercode/fingerprint.json`, derived session/project headers, a fresh `#hop-N` seed per attempt). Use it for personal use only.
 - Auto JB is just a prompt: it does not touch the network side.
 
 ## Development
