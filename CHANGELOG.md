@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.3 - 2026-12-21
+
+Small follow-ups from the v0.2.2 review.
+
+- `safeTempBase()` now checks the mount options and skips folders mounted with
+  `noexec` (for example `/run` on some systems), so the staged `wgcf` copy can
+  always be executed. Falls back to `/var/tmp` or `/tmp`.
+- New `scripts/uninstall-root-helper.sh` (or `uninstall.sh --root-helper` with
+  sudo) removes the privileged helper from `/usr/local/libexec/embercode`.
+  `uninstall.sh` reminds you that the helper is separate.
+- New test for mount option parsing (longest mount point wins). 35 tests.
+
 ## 0.2.2 - 2026-12-21
 
 Third-pass hardening of the root/user boundary.
