@@ -1,0 +1,4 @@
+node_modules/
+bin/wgcf
+*.log
+.DS_Store
