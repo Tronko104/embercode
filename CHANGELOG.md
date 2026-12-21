@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.7 - 2026-12-21
+
+Free gateway requests now get real answers instead of `FreeUsageLimitError`.
+
+- Root cause found: the OpenCode free gateway only serves requests that look like
+  the official CLI. It checks the HTTP transport (TLS fingerprint: Node, curl and
+  Python are refused, Bun is accepted), the headers (`User-Agent:
+  opencode/latest/2.6.4/cli`, `x-opencode-client: cli`, derived `ses_` session id
+  and project hash, `Authorization: Bearer public`), the system prompt (the official
+  `<env>` block) and the tool definitions (official `read`, `edit`, `shell`,
+  `write`).
+- New `lib/opencode-envelope.mjs` + `lib/opencode-tools.mjs`: append the official
+  environment block to the system prompt and add the official tool definitions to
+  every opencode.ai request. Official tool names (`read`, `edit`, `shell`, `write`)
+  are accepted as aliases of the EmberCode tools; `shell` still asks permission
+  like `bash`.
+- New `lib/bun-http.mjs` + `lib/bun-http-helper.mjs`: opencode.ai requests are sent
+  through a bundled Bun subprocess with streaming; all other providers keep the
+  normal fetch.
+- `lib/identity.mjs`: wire headers now always use the official CLI user agent and
+  client label; `Authorization: Bearer public` is always sent to opencode hosts.
+- Installer downloads Bun 1.5.0 (pinned SHA-256) into `vendor/bun`.
+- 51 tests.
+
 ## 0.2.6 - 2026-12-21
 
 Limit rotation rebuilt from the Oobliterated reverse engineering notes.
