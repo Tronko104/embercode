@@ -4,7 +4,7 @@ EmberCode is a terminal coding agent for Linux. You run `embercode` in a project
 
 Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnel and the helper processes are destroyed by the kernel.
 
-Current version: 0.2.4. Terminal only (CLI + full-screen TUI), built for Arch Linux.
+Current version: 0.2.6. Terminal only (CLI + full-screen TUI), built for Arch Linux.
 
 ## What it does
 
@@ -96,7 +96,10 @@ Keys: Enter sends, PgUp/PgDn scroll, Ctrl+C interrupts the turn (or clears the l
   "maxSteps": 40,
   "autoApprove": false,          // true allows bash without asking (also in `run`)
   "rotateOnLimit": true,
-  "maxRotationsPerTurn": 5,
+  "maxRotationsPerTurn": 8,
+  "rotateIdentity": true,     // new client identity on every limit hop
+  "limitBudgetMs": 75000,     // total time budget for the limit hops
+  "hopTimeoutMs": 14000,      // timeout for each retry request
   "autoJailbreak": { "enabled": false, "prompt": "" },
   "fallback": { "enabled": false, "baseURL": "", "apiKey": "", "model": "" }
 }
@@ -109,7 +112,7 @@ Keys: Enter sends, PgUp/PgDn scroll, Ctrl+C interrupts the turn (or clears the l
 - The control socket for rotation lives in a root-owned temp folder (`0711`: the helper creates it, you can connect but not add or replace files), is owned by you (`0600`), and requires a random token generated for each run. The namespace `resolv.conf` file and the staged `wgcf` copy are also created in root-owned folders, never in `~/.embercode`.
 - WARP registration leaves with your real IP toward Cloudflare, never toward OpenCode. Once the tunnel is up, all agent traffic (OpenCode gateway, DNS, shell commands run by the agent) goes through WARP.
 - Everything the guard process does is visible and commented in `lib/root-helper.mjs`, `lib/root-net.mjs` and `lib/root-control.mjs`: create namespace and interface, configure the tunnel, handle rotation, destroy everything on exit.
-- The OpenCode free gateway is anonymous and rate-limited per egress IP address: this is the reason for the guard and the rotation. Use it for personal use only.
+- The OpenCode free gateway is anonymous and rate-limited per egress IP address: this is the reason for the guard and the rotation. On a limit error the agent also rotates its client identity (random fingerprint in `~/.embercode/fingerprint.json`, derived session/project headers, a fresh `#hop-N` seed per attempt). Use it for personal use only.
 - Auto JB is just a prompt: it does not touch the network side.
 
 ## Development
