@@ -18,7 +18,7 @@ test("root temp folders come from a fixed trusted base, not TMPDIR", () => {
     if (saved === undefined) delete process.env.TMPDIR
     else process.env.TMPDIR = saved
   }
-  const dir = makeRootDir("embercode-test-", 0o711, base)
+  const dir = makeRootDir("embercode-test-", 0o711, base, me)
   const stat = fs.lstatSync(dir)
   assert.equal(stat.isDirectory(), true)
   assert.equal(stat.mode & 0o777, 0o711)
