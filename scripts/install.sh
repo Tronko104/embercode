@@ -15,6 +15,49 @@ if [ "$MAJOR" -lt 20 ]; then
   exit 1
 fi
 
+BUN_VERSION="bun-v1.5.0"
+BUN_URL_X64="https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip"
+BUN_SHA256_X64="a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e"
+
+install_bun() {
+  if [ -x "$DEST/vendor/bun" ]; then
+    echo "-> bun già installato in $DEST/vendor/bun"
+    return 0
+  fi
+  local arch
+  arch="$(uname -m)"
+  if [ "$arch" != "x86_64" ]; then
+    echo "!! bun: architettura $arch non supportata dall'installer automatico; installa bun manualmente e imposta EMBERCODE_BUN." >&2
+    return 1
+  fi
+  echo "-> scarico bun ($BUN_VERSION) per il trasporto verso opencode.ai..."
+  local tmp
+  tmp="$(mktemp -d /tmp/embercode-bun.XXXXXX)"
+  if ! curl -fsSL "$BUN_URL_X64" -o "$tmp/bun.zip"; then
+    rm -rf "$tmp"
+    echo "!! download di bun fallito: controlla la connessione e riprova." >&2
+    return 1
+  fi
+  echo "$BUN_SHA256_X64  $tmp/bun.zip" | sha256sum -c - >/dev/null
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q "$tmp/bun.zip" -d "$tmp"
+  elif command -v bsdtar >/dev/null 2>&1; then
+    bsdtar -xf "$tmp/bun.zip" -C "$tmp"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -m zipfile -e "$tmp/bun.zip" "$tmp"
+  else
+    rm -rf "$tmp"
+    echo "!! serve unzip (o bsdtar o python3) per estrarre bun." >&2
+    return 1
+  fi
+  mkdir -p "$DEST/vendor"
+  cp "$tmp/bun-linux-x64/bun" "$DEST/vendor/bun"
+  chmod +x "$DEST/vendor/bun"
+  rm -rf "$tmp"
+  "$DEST/vendor/bun" --version >/dev/null
+  echo "-> bun installato in $DEST/vendor/bun"
+}
+
 mkdir -p "$DEST" "$BIN"
 echo "-> installing EmberCode into $DEST ..."
 rm -rf "$DEST/lib" "$DEST/scripts" "$DEST/bin" "$DEST/docs"
@@ -23,6 +66,7 @@ cp -r "$DIR/lib" "$DIR/scripts" "$DIR/docs" "$DIR/VERSION" "$DIR/package.json" "
 cp "$DIR/bin/embercode" "$DEST/bin/embercode"
 chmod +x "$DEST/bin/embercode" "$DEST/scripts/install.sh" "$DEST/scripts/uninstall.sh" "$DEST/scripts/install-root-helper.sh" "$DEST/scripts/uninstall-root-helper.sh"
 ln -sf "$DEST/bin/embercode" "$BIN/embercode"
+install_bun
 echo "Installed: $BIN/embercode"
 echo "Version: $(cat "$DEST/VERSION")"
 echo ""

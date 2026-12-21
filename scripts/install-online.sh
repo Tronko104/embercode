@@ -31,23 +31,23 @@ install_pkgs() {
   fi
   if command -v pacman >/dev/null 2>&1; then
     echo "-> uso pacman..."
-    $SUDO pacman -S --needed --noconfirm nodejs iproute2 wireguard-tools sudo util-linux curl
+    $SUDO pacman -S --needed --noconfirm nodejs iproute2 wireguard-tools sudo util-linux curl unzip
   elif command -v apt-get >/dev/null 2>&1; then
     echo "-> uso apt..."
     $SUDO apt-get update -y
-    $SUDO apt-get install -y nodejs npm iproute2 wireguard-tools sudo util-linux curl ca-certificates
+    $SUDO apt-get install -y nodejs npm iproute2 wireguard-tools sudo util-linux curl unzip ca-certificates
   elif command -v dnf >/dev/null 2>&1; then
     echo "-> uso dnf..."
-    $SUDO dnf install -y nodejs iproute wireguard-tools sudo util-linux curl ca-certificates
+    $SUDO dnf install -y nodejs iproute wireguard-tools sudo util-linux curl unzip ca-certificates
   elif command -v yum >/dev/null 2>&1; then
     echo "-> uso yum..."
-    $SUDO yum install -y nodejs iproute wireguard-tools sudo util-linux curl ca-certificates
+    $SUDO yum install -y nodejs iproute wireguard-tools sudo util-linux curl unzip ca-certificates
   elif command -v zypper >/dev/null 2>&1; then
     echo "-> uso zypper..."
-    $SUDO zypper --non-interactive install nodejs iproute2 wireguard-tools sudo util-linux curl ca-certificates
+    $SUDO zypper --non-interactive install nodejs iproute2 wireguard-tools sudo util-linux curl unzip ca-certificates
   elif command -v apk >/dev/null 2>&1; then
     echo "-> uso apk..."
-    $SUDO apk add nodejs npm iproute2 wireguard-tools sudo util-linux curl ca-certificates
+    $SUDO apk add nodejs npm iproute2 wireguard-tools sudo util-linux curl unzip ca-certificates
   else
     echo "!! gestore di pacchetti non riconosciuto: salto i pacchetti di sistema." >&2
     echo "   Servono comunque: node (>=20), ip, wg, sudo, setpriv, curl." >&2
