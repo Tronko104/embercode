@@ -24,6 +24,15 @@ for f in $FILES; do
   install -o root -g root -m 0644 "$src" "$tmp"
   mv -f "$tmp" "$DEST/$f"
 done
+# Remove stale helper modules from older versions so the folder matches FILES.
+for f in "$DEST"/*.mjs; do
+  [ -e "$f" ] || continue
+  base="$(basename "$f")"
+  case " $FILES " in
+    *" $base "*) ;;
+    *) rm -f "$f" ;;
+  esac
+done
 chmod 0755 "$DEST"
 chmod 0644 "$DEST"/*.mjs
 chown -R root:root "$DEST"

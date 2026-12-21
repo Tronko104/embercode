@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { safeTempBase, makeRootDir, mountHasNoexec } from "../lib/guard-sec.mjs"
+import { safeTempBase, makeRootDir, mountHasNoexec, isNoexecPath, stageVerifiedExecutable } from "../lib/guard-sec.mjs"
 
 const me = typeof process.getuid === "function" ? process.getuid() : 0
 
@@ -43,6 +43,19 @@ test("mountHasNoexec detects noexec mounts and uses the longest match", () => {
   assert.equal(mountHasNoexec(info, "/tmp/exec/sub"), false)
   assert.equal(mountHasNoexec(info, "/var/tmp"), false)
   assert.equal(mountHasNoexec(""), false)
+})
+
+test("unreadable mountinfo is treated as unsafe, not as exec", () => {
+  assert.equal(isNoexecPath("/run", "/nonexistent/mountinfo"), true)
+})
+
+test("stageVerifiedExecutable fails closed for root without a trusted base", () => {
+  if (me !== 0) return
+  const dir = fs.mkdtempSync(path.join(me === 0 ? "/tmp" : os.tmpdir(), "embercode-src-"))
+  const src = path.join(dir, "wgcf")
+  fs.writeFileSync(src, "X")
+  assert.throws(() => stageVerifiedExecutable(src, { baseDir: null }), /no trusted temp folder/)
+  fs.rmSync(dir, { recursive: true, force: true })
 })
 
 test("resolv.conf and control socket are created in root-owned folders", () => {
