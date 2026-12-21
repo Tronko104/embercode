@@ -35,14 +35,14 @@ test("only opencode hosts get a wire identity", () => {
   assert.deepEqual(wireHeaders(identity, { baseURL: "http://127.0.0.1:8765/v1", sessionID: "ses_a", projectID: "prj_a" }), {})
 })
 
-test("wireHeaders derives session, project, client and user agent", () => {
+test("wireHeaders derives session and project and mimics the official CLI", () => {
   const headers = wireHeaders(identity, {
     baseURL: "https://opencode.ai/inference/openai/v1",
     sessionID: "ses_abc",
     projectID: "prj_abc"
   })
-  assert.equal(headers["user-agent"], "ua-test")
-  assert.equal(headers["x-opencode-client"], "oc-abc123")
+  assert.equal(headers["user-agent"], "opencode/latest/2.6.4/cli")
+  assert.equal(headers["x-opencode-client"], "cli")
   assert.equal(headers["x-opencode-session-id"], headers["x-opencode-session"])
   assert.equal(headers["x-opencode-session"], headers["x-session-affinity"])
   assert.equal(headers["x-session-affinity"], headers["x-session-id"])
