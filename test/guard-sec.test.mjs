@@ -97,8 +97,7 @@ test("inner script is static and receives paths as arguments", () => {
   const payload = '$(touch /tmp/pwned) `id` " ; rm -rf /'
   const args = innerScriptArgs({
     mount: "/usr/bin/mount",
-    home: `/home/tronko/.embercode${payload}`,
-    resolv: `/home/tronko/.embercode/guard-resolv.conf${payload}`,
+    resolv: `/run/embercode-guard-x/guard-resolv.conf${payload}`,
     uid: 1000,
     gid: 1000,
     setpriv: "/usr/bin/setpriv",
@@ -111,7 +110,8 @@ test("inner script is static and receives paths as arguments", () => {
   assert.equal(INNER_SCRIPT.includes(payload), false)
   assert.equal(INNER_SCRIPT.includes("$("), false)
   assert.equal(INNER_SCRIPT.includes("`"), false)
-  assert.ok(args.includes(`/home/tronko/.embercode${payload}`))
+  assert.ok(args.includes(`/run/embercode-guard-x/guard-resolv.conf${payload}`))
+  assert.equal(INNER_SCRIPT.includes("chown"), false)
   assert.ok(args.indexOf("run") > args.indexOf("/home/tronko/embercode/lib/cli.mjs"))
   if (spawnSync("bash", ["-n", "-c", INNER_SCRIPT]).error === undefined) {
     const check = spawnSync("bash", ["-n", "-c", INNER_SCRIPT], { encoding: "utf8" })
