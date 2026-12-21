@@ -14,10 +14,11 @@ EmberCode takes the three points that make other projects (OpenHop, LarpCode, op
 
 ```
 bin/embercode              launcher (bash): hands everything to lib/launcher.mjs
-lib/launcher.mjs           decides the command; downloads wgcf, asks sudo, starts the root helper
-lib/root-helper.mjs        (root, via sudo) creates namespace + WARP tunnel, handles rotation, launches the CLI
-lib/egress-check.mjs       egress IP check run inside the namespace
-lib/warp.mjs               wgcf (WARP registration), profile, IP verification
+lib/launcher.mjs           decides the command; verifies and downloads wgcf, checks the root helper, asks sudo, starts the helper
+lib/root-helper.mjs        (root, via sudo, from /usr/local/libexec/embercode) creates namespace + WARP tunnel, handles rotation, launches the CLI
+lib/egress-check.mjs       IPv4 + IPv6 egress check run inside the namespace
+lib/warp.mjs               wgcf (WARP registration), profile, IP measurement and leak comparison
+lib/wgcf.mjs               pinned wgcf version and SHA-256 checksums
 lib/guard-ctx.mjs          CLI side: talks to the root helper for /hop and automatic rotations
 lib/cli.mjs                commands: TUI, run, models, hop, --guard-self-test
 lib/agent.mjs              agent loop, tool calls, rotation/fallback
@@ -25,6 +26,7 @@ lib/provider.mjs           OpenAI-compatible client: SSE streaming, tool calls, 
 lib/tools.mjs              read_file, write_file, edit_file, list_dir, grep, bash
 lib/tui.mjs                terminal interface
 scripts/install.sh         installation into ~/.local
+scripts/install-root-helper.sh  (sudo) root-owned copy of the helper in /usr/local/libexec/embercode
 bin/wgcf                   downloaded on first run (not in the archive)
 ```
 
@@ -33,16 +35,18 @@ bin/wgcf                   downloaded on first run (not in the archive)
 1. `embercode` → `bin/embercode` → `lib/launcher.mjs`.
 2. Local commands (`--version`, `help`, `doctor`) do not open a tunnel and do not talk to OpenCode.
 3. For TUI, `run`, `models`, `hop`:
-   - check system commands (`ip`, `wg`, `sudo`), download `wgcf` if missing;
-   - `sudo -v` asks for the password (once), then launches `sudo -n env ... node lib/root-helper.mjs ...`.
+   - check system commands (`ip`, `wg`, `sudo`), check that `/usr/local/libexec/embercode` exists, is root-owned and not writable by others;
+   - download `wgcf` 2.3.1 if missing and verify its pinned SHA-256 (the existing binary is verified too);
+   - `sudo -v` asks for the password (once), then launches `sudo -n env ... node /usr/local/libexec/embercode/root-helper.mjs ...` with a random control token.
 4. `root-helper.mjs`, as root:
-   - reads the local IP from routing (baseline, no traffic in the network);
+   - verifies the `wgcf` binary checksum again before running it;
+   - measures the real public IPv4 and IPv6 of the host network (baseline, before any tunnel exists);
    - creates the network namespace `embercode-<pid>-<rand>` with `ip netns add`;
    - registers a **new WARP identity** with `wgcf`, resolves the endpoint and creates the WireGuard interface on the **host network** (init namespace) with `ip link add ... type wireguard` + `wg setconf`;
    - moves the interface into the isolated namespace (`ip link set ... netns NS`): from this moment the tunnel's encrypted UDP socket lives on the host network (where it has connectivity), while the interface and the plaintext packets are only in the namespace;
    - configures WARP addresses, MTU, `up`, default route and `lo` inside the namespace; no other interface;
-   - verifies the egress IP by running `egress-check.mjs` inside the namespace as a normal user: if it matches the home IP the attempt fails and is retried (up to 3);
-   - starts a control socket for rotation requests, reachable by the user running the CLI;
+   - verifies the egress by running `egress-check.mjs` inside the namespace as a normal user: if IPv4 or IPv6 matches the baseline home IP the attempt fails and is retried (up to 3);
+   - starts a control socket for rotation requests in `~/.embercode` (`0700` dir, socket owned by the user and `0600`); every request must carry the per-run token;
    - launches the CLI inside the namespace: `ip netns exec NS unshare --mount bash -c '... mount --bind resolv.conf /etc/resolv.conf; exec setpriv --reuid UID --regid GID --init-groups node lib/cli.mjs ...'`;
    - waits for the CLI to end, then deletes the namespace and removes the socket.
 5. On exit the kernel destroys namespace, interface and tunnel. There is nothing to turn off and there is no system VPN.
@@ -85,6 +89,13 @@ EmberCode takes: **its own network guard at namespace level**, **rotation at req
 
 ## Tests
 
-- No automated test suite is shipped in this repository yet; `npm test` runs `node --test` and currently finds no test files.
+- `npm test` runs the Node test runner on `test/*.test.mjs`: file tool confinement (including symlinks), bash permission rules, rotation on 429 but not on 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksum verification.
+- CI workflow `.github/workflows/ci.yml` runs syntax checks and the tests on Node 20 and 22 for every push and pull request.
 - `embercode doctor --net`: real tunnel check (only on a machine with `ip`/`wg`/`sudo`).
-- TUI and agent were tested in a pty against a mock server.
+
+## Security model
+
+- **Privilege boundary**: code executed with `sudo` is installed root-owned in `/usr/local/libexec/embercode`. The launcher refuses to run if the folder or its files are missing, not owned by root or writable by group/others. `wgcf` is verified against a pinned SHA-256 before the root helper runs it.
+- **Firewall boundary**: the agent runs as the normal user inside a network namespace that contains only `lo` and the WARP interface. The home network interfaces do not exist in that namespace.
+- **Leak check**: public IPv4 and IPv6 are measured on the host before the tunnel and compared with the addresses inside the namespace. This is a startup check; the kernel namespace isolation is what prevents leaks if the tunnel drops.
+- **Agent tools**: file tools are confined to the working folder (real paths, symlinks resolved). `bash` asks for permission in the TUI and is denied in `run` unless `autoApprove` is enabled. `bash` itself is not sandboxed beyond the network namespace.
