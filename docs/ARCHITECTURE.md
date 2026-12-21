@@ -23,6 +23,7 @@ lib/root-net.mjs           (root) namespace, tunnel install, egress verification
 lib/root-control.mjs       (root) environment for the guarded CLI and control socket for rotations
 lib/egress-check.mjs       IPv4 + IPv6 egress check run inside the namespace
 lib/warp.mjs               wgcf (WARP registration), profile, IP measurement and leak comparison
+lib/vpngate.mjs            VPN Gate public server list, OpenVPN config cleaning, server picker
 lib/wgcf.mjs               pinned wgcf version and SHA-256 checksums
 lib/guard-ctx.mjs          CLI side: talks to the root helper for /hop and automatic rotations
 lib/cli.mjs                commands: TUI, run, models, hop, --guard-self-test
@@ -52,6 +53,7 @@ bin/wgcf                   downloaded on first run (not in the archive)
    - copies `wgcf` into a root-only folder, verifies the copy and runs that copy;
    - `root-net.mjs` measures the real public IPv4/IPv6 (baseline), creates the namespace, registers a new WARP identity, creates the WireGuard interface on the host network and moves it into the namespace;
    - verifies egress with the root-owned `egress-check.mjs` and a root-owned node inside the namespace as the normal user; a leak fails the attempt (up to 3 tries);
+   - if WARP does not come up at all and `openvpn` is installed, tries a VPN Gate server before giving up (see below);
    - `root-control.mjs` starts the control socket in the root-owned `0711` folder; the socket is owned by the user (`0600`) and every request carries the per-run token;
    - launches the CLI with a static `bash -c` script: mount binary, resolv path, ids and binaries are positional arguments, never interpolated. The script writes `resolv.conf` (`0600`) in the root-owned work folder (not in `~/.embercode`), bind-mounts it and drops to the user with `setpriv`;
    - waits for the CLI, then deletes namespace, temp folders and socket.
@@ -66,25 +68,25 @@ A fresh network namespace has only `lo`. A WireGuard tunnel created inside it wo
 1. The agent sends `POST /inference/openai/v1/chat/completions` (SSE) with `User-Agent: opencode/<version>`, `x-opencode-client: opencode`, session/project ids and **no** Authorization.
 2. The stream is parsed as SSE: `delta.reasoning_content`, `delta.content`, `delta.tool_calls`.
 3. Tools run locally (only `bash` asks for permission); results go back as `role: tool`.
-4. On 429 / `FreeUsageLimitError`: the CLI asks the helper for a rotation on the control socket; the helper registers a new WARP identity, rebuilds the tunnel and answers; the CLI verifies the new egress IP differs from the home IP; the step is retried, up to `maxRotationsPerTurn` (default 5).
+4. On 429 / `FreeUsageLimitError`: the CLI asks the helper for a rotation on the control socket; the helper registers a new WARP identity, rebuilds the tunnel and answers; the CLI verifies the new egress IP differs from the home IP; the step is retried, up to `maxRotationsPerTurn` (default 5). After `gateAfter` hops (default 2) the rotation asks for the VPN Gate exit instead: the helper opens up to 4 OpenVPN tunnels to different public VPN Gate servers at the same time, keeps the first that completes the handshake, moves its tun device into the namespace and applies the pushed `ifconfig`; the losers are stopped. If no server opens in time the helper puts WARP back, so the guard is never left without a network.
 5. If rotation cannot recover and a fallback provider is configured, the request goes there.
 6. When the model answers with no tool calls, the turn ends.
 
 ## Arch Linux notes
 
 - Files written by agent tools stay owned by the user: the CLI runs as a normal user inside a network namespace owned by root.
-- The agent's `bash` commands inherit the namespace and go through WARP.
-- `ip netns exec` needs `iproute2`; `setpriv` comes with `util-linux`; `wg` with `wireguard-tools`.
+- The agent's `bash` commands inherit the namespace and go through WARP, or through VPN Gate while the fallback exit is active.
+- `ip netns exec` needs `iproute2`; `setpriv` comes with `util-linux`; `wg` with `wireguard-tools`; `openvpn` only for the VPN Gate fallback.
 
 ## Tests
 
-- `npm test` (Node test runner, `test/*.test.mjs`): file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums.
+- `npm test` (Node test runner, `test/*.test.mjs`): file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
 - CI `.github/workflows/ci.yml` runs syntax checks and the tests on Node 20 and 22 on every push and pull request.
 - `embercode doctor --net`: real tunnel test (only on a machine with `ip`, `wg`, `sudo`). CI does not cover a full namespace + WireGuard run.
 
 ## Security model
 
 - **Privilege boundary**: code executed with `sudo` is installed root-owned in `/usr/local/libexec/embercode`. The launcher refuses to run if the folder or any file is missing, not root-owned or writable by others. Root-side binaries are resolved only in fixed system folders (root-owned, not writable by others); the user PATH is never used. The namespace script is static and receives paths as arguments. `EMBERCODE_HOME` must be the user's existing `0700` folder; the helper never chowns it or writes into it. Root-owned temp folders (work folder, staged `wgcf`, control socket folder, `resolv.conf`) come from a fixed trusted base, never `TMPDIR`. The control socket lives in a root-owned `0711` folder, so the user cannot remove or replace it; the socket itself is owned by the user (`0600`).
-- **Firewall boundary**: the agent runs as the normal user inside a namespace with only `lo` and the WARP interface.
+- **Firewall boundary**: the agent runs as the normal user inside a namespace with only `lo` and the active tunnel (WARP WireGuard or VPN Gate OpenVPN). OpenVPN runs on the host network like WireGuard and its tun device is moved into the namespace; it is stopped and removed with the namespace.
 - **Leak check**: public IPv4/IPv6 are measured on the host before the tunnel and compared with the addresses inside the namespace. This is a startup check; kernel isolation prevents leaks if the tunnel drops.
 - **Agent tools**: file tools are confined to the working folder by resolving each path component with `lstat` (dangling symlinks and symlink chains are rejected). This is path-based confinement, not a full filesystem sandbox (hard links and concurrent swaps are outside its scope). `bash` asks for permission in the TUI and is denied in `run` unless `autoApprove` is enabled; `bash` is not sandboxed beyond the network namespace.
