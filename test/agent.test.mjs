@@ -105,3 +105,52 @@ test("a generic 403 does not rotate and is thrown", async () => {
     server.close()
   }
 })
+
+test("a timed out hop rotates and retries instead of crashing", async () => {
+  let calls = 0
+  const { server, url } = await startServer((req, res) => {
+    calls++
+    if (calls === 1) {
+      res.writeHead(429, { "content-type": "application/json" })
+      res.end(JSON.stringify({ error: { message: "FreeUsageLimitError" } }))
+      return
+    }
+    if (calls === 2) {
+      // Stall the first hop so the per-hop timeout fires.
+      setTimeout(() => {
+        if (!res.destroyed) {
+          res.writeHead(200, { "content-type": "text/event-stream" })
+          res.end("data: [DONE]\n\n")
+        }
+      }, 8000)
+      return
+    }
+    res.writeHead(200, { "content-type": "text/event-stream" })
+    res.end('data: {"choices":[{"delta":{"content":"ok"}}]}\ndata: [DONE]\n\n')
+  })
+  const oldBase = process.env.EMBERCODE_BASE_URL
+  process.env.EMBERCODE_BASE_URL = `${url}/v1`
+  try {
+    let rotations = 0
+    const notices = []
+    const agent = new Agent({
+      config: cloneConfig({ hopTimeoutMs: 4000 }),
+      cwd: process.cwd(),
+      identity: null,
+      rotateFn: async () => {
+        rotations++
+        return { ok: true, ip: "203.0.113.9" }
+      },
+      callbacks: { onNotice: (t) => notices.push(t) }
+    })
+    const result = await agent.requestStep()
+    assert.equal(rotations, 2)
+    assert.equal(calls, 3)
+    assert.equal(result.text, "ok")
+    assert.ok(notices.some((n) => /hop 1 timed out/.test(n)))
+  } finally {
+    if (oldBase === undefined) delete process.env.EMBERCODE_BASE_URL
+    else process.env.EMBERCODE_BASE_URL = oldBase
+    server.close()
+  }
+})
