@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.2 - 2026-12-21
+
+Third-pass hardening of the root/user boundary.
+
+- `guard-resolv.conf` is no longer created in `~/.embercode`: it lives in a
+  root-owned private temp folder (`0700`), so the user cannot plant a symlink
+  there. The static namespace script removes any stale entry, writes the file,
+  sets `0600` and bind-mounts it; no `chown` is needed.
+- The control socket now lives in a root-owned folder (`/run`, mode `0711`:
+  traversable by the user, not writable), so the user cannot remove or replace
+  the socket after the check. The socket itself is still owned by the user
+  (`0600`) and requires the per-run token.
+- Root-owned temp folders and the staged `wgcf` copy use a fixed trusted base
+  (`/run`, `/var/tmp` or `/tmp`, root-owned, not writable or sticky) instead of
+  `os.tmpdir()`, so an inherited `TMPDIR` cannot redirect them.
+- New tests for the trusted temp base, the root-owned socket folder and the
+  resolv file location. 34 tests.
+
 ## 0.2.1 - 2026-12-21
 
 Second-pass security hardening of the root/user boundary.
