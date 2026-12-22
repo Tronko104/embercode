@@ -1,3 +1,40 @@
+## 0.5.3 - 2026-12-22
+
+Fix the two failures seen on Arch 0.5.2: misleading guard failure on exit and the TUI stuck on "thinking" with no text.
+
+- Guard status/exit: the wordmark + `Session Continue opencode -s ...` lines
+  are the official TUI epilogue printed **after** quitting, and exit code 130
+  is a normal TUI exit on Ctrl+C. 0.5.2 printed
+  `network guard did not start (exit code 130)` for any non-zero exit, after
+  the TUI had already taken the terminal. Now the launcher waits for the
+  helper, ignores SIGINT while waiting, and only prints
+  `network guard did not start (exit code 10)` when the helper reports a real
+  startup failure. `root-helper.mjs` prints the clear error before the TUI
+  starts and exits with code 10 (`fail()` default); after the CLI starts it
+  ignores SIGINT and cleans up when the CLI exits.
+- Ctrl+C: the CLI no longer forwards SIGINT to the TUI (the terminal already
+  delivers it to the whole foreground process group), and the helper no longer
+  kills the TUI on the first SIGINT. The TUI receives one SIGINT and keeps its
+  normal cancel / exit behaviour; only SIGTERM is forwarded.
+- Guard status line: restored in the fork footer. The home footer and the
+  prompt footer show `● WARP <ip>` when the guard is active
+  (`EMBERCODE_IN_GUARD=1`, IP from `EMBERCODE_EGRESS_IP`) and `○ guard off`
+  otherwise. Fork patch updated.
+- Streaming hang: `lib/gateway-proxy.mjs` waited for `forwardCompletion` to
+  aggregate the **whole** upstream answer before writing a single SSE byte.
+  Under the tunnel (or during slow 429 quick-retries / WARP -> VPN Gate
+  rotations) the TUI showed an endless spinner and no text. The proxy now uses
+  the new `streamCompletion` async generator and writes headers immediately,
+  an initial `: embercode connected` comment, periodic `: keepalive` comments
+  (default 10 s), and every reasoning/text/tool-call delta as soon as it
+  arrives. 429 before content is retried/rotated transparently; 429 or error
+  after content has started ends the stream with an SSE `error` event and does
+  not duplicate the partial answer. Non-streaming requests still use
+  `forwardCompletion`.
+- Tests: new cases for incremental SSE flush timing, keepalive during a 429
+  rotation, mid-stream 429 SSE error, guard footer status in the fork patch,
+  and launcher/helper/CLI Ctrl+C semantics.
+
 ## 0.5.2 - 2026-12-22
 
 Install and update without compiling OpenCode on the user's machine.

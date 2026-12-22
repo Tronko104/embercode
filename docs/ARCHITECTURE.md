@@ -88,6 +88,7 @@ is the only delta on upstream:
   `sudo .../install-root-helper.sh` only when a helper `FILES` entry differs
   from `/usr/local/libexec/embercode`. Network/download errors leave the
   system unchanged. It never installs OpenCode.
+- Guard status in the home footer and in the prompt footer: `● WARP <ip>` when `EMBERCODE_IN_GUARD=1` (`EMBERCODE_EGRESS_IP` is the current egress IP) or `○ guard off` without the guard.
 - Branding: EmberCode window title and update dialog texts.
 
 `lib/cli.mjs` starts the fork only after the guard is up. Inside the
@@ -101,7 +102,21 @@ EmberCode `<env>` block and optional Auto JB, forwards `/v1/chat/completions`
 through `streamChatCompletion` (or the fallback provider) with the official
 gateway headers, per-request identity, quick retry on 429 and WARP -> VPN Gate
 rotation over the existing guard control socket, and streams OpenAI SSE back
-to the fork. `/v1/models` returns the EmberCode free list.
+to the fork. Headers are sent immediately with an initial `: embercode
+connected` comment and periodic `: keepalive` comments (every 10 s) while a
+retry or rotation is pending; every upstream text/reasoning delta is written
+and flushed as soon as it arrives. A 429 before any content is retried/rotated
+transparently; a 429 or error after content has started ends the SSE stream
+with an `{ "error": ... }` event instead of restarting and duplicating the
+partial answer. `/v1/models` returns the EmberCode free list.
+
+The launcher and guard use Ctrl+C carefully: the launcher ignores SIGINT while
+waiting for the helper, the helper aborts startup on SIGINT only before the CLI
+starts (exit 130) and ignores it afterwards, and the CLI ignores SIGINT and
+forwards only SIGTERM to the TUI. The TUI in the same foreground process group
+receives exactly one SIGINT, and exit code 130 after a normal TUI quit is not
+reported as a guard failure. Real guard startup failures print a clear message
+before the TUI starts and exit with code 10.
 
 The system prompt is the official OpenCode v2 prompt: the base text from
 `packages/core/src/session/runner/prompt/system.txt` with the tool guidance
@@ -131,7 +146,7 @@ twice. The guard, provider and tool layers are unchanged.
 
 ## Tests
 
-- `npm test` (Node test runner, `test/*.test.mjs`): gateway proxy (env/Auto JB, quick retry, SSE, tool calls, fork config), fork patch checks, legacy TUI render tests, /title and /update tests (`test/tui-title-update.test.mjs`, `test/updater.test.mjs` with a local tarball server and injected commands), official OpenCode system prompt and env block, file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
+- `npm test` (Node test runner, `test/*.test.mjs`): gateway proxy (env/Auto JB, quick retry, incremental SSE flush, keepalive during rotation, mid-stream 429 error, tool calls, fork config), fork patch checks (including guard footer status), Ctrl+C signal semantics, guard helper exit codes, legacy TUI render tests, /title and /update tests (`test/tui-title-update.test.mjs`, `test/updater.test.mjs` with a local tarball server and injected commands), official OpenCode system prompt and env block, file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
 - CI `.github/workflows/ci.yml` runs syntax checks and the tests on Node 20 and 22 on every push and pull request.
 - `embercode doctor --net`: real tunnel test (only on a machine with `ip`, `wg`, `sudo`). CI does not cover a full namespace + WireGuard run.
 

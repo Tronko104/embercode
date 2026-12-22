@@ -120,6 +120,25 @@ test("real network namespace: lo down fails with clear error, lo up lets the pro
 test("the launcher uses sudo non-interactively for the guard helper", () => {
   const launcher = fs.readFileSync("lib/launcher.mjs", "utf8")
   assert.ok(launcher.includes('spawnSync("sudo", ["-n", "true"]'))
-  assert.ok(launcher.includes('spawnSync("sudo", ["-n", "env"'))
+  assert.ok(launcher.includes('spawn("sudo", ["-n", "env"'))
   assert.match(launcher, /sudo credentials are not cached for non-interactive use/)
+})
+
+test("Ctrl+C semantics: helper and CLI do not duplicate or abort the running TUI", () => {
+  const launcher = fs.readFileSync("lib/launcher.mjs", "utf8")
+  const helper = fs.readFileSync("lib/root-helper.mjs", "utf8")
+  const cli = fs.readFileSync("lib/cli.mjs", "utf8")
+  // Launcher waits for the helper; exit 130 after a normal TUI quit is not a guard failure.
+  assert.match(launcher, /process\.on\("SIGINT", ignoreSigint\)/)
+  assert.match(launcher, /if \(res\.signal === "SIGINT" \|\| res\.status === 130\) process\.exit\(130\)/)
+  assert.match(launcher, /if \(res\.status === 10\) \{/)
+  assert.ok(!launcher.includes('res.status !== 0) {\n    process.stderr.write(`embercode: network guard did not start'))
+  // Helper: Ctrl+C before the child aborts startup with exit 130; after that the TUI owns it.
+  assert.match(helper, /function fail\(message, code = 10\)/)
+  assert.match(helper, /process\.on\("SIGINT", \(\) => \{\n  if \(child\) return/)
+  assert.match(helper, /network guard startup interrupted/)
+  assert.match(helper, /network guard failed, not starting anything/)
+  // CLI must not exit on Ctrl+C or forward a second SIGINT to the TUI.
+  assert.match(cli, /process\.on\("SIGINT", \(\) => \{\}\)/)
+  assert.ok(!cli.includes('forward("SIGINT")'))
 })

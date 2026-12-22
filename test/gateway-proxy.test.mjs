@@ -185,6 +185,166 @@ test("startGatewayProxy streams text, tool calls and exposes the model list", as
   }
 })
 
+test("gateway proxy flushes the first SSE delta before the upstream stream finishes", async () => {
+  const gateway = await mockGateway(async (req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" })
+    res.write(
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "Ciao" }, finish_reason: null }] })}\n\n`
+    )
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    res.write(
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: " mondo" }, finish_reason: null }] })}\n\n`
+    )
+    res.write(
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`
+    )
+    res.end("data: [DONE]\n\n")
+  })
+  const old = process.env.EMBERCODE_BASE_URL
+  process.env.EMBERCODE_BASE_URL = gateway.url
+  const config = { ...structuredClone(DEFAULT_CONFIG), rotateIdentity: false, rotateOnLimit: false }
+  const proxy = await startGatewayProxy({ config, cwd: "/tmp/project", models: [] })
+  try {
+    const started = Date.now()
+    const res = await fetch(`http://127.0.0.1:${proxy.port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "deepseek-v4.1-flash-free",
+        stream: true,
+        messages: [{ role: "user", content: "ciao" }]
+      })
+    })
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let first = ""
+    while (!first.includes('"content":"Ciao"')) {
+      const { done, value } = await reader.read()
+      assert.equal(done, false, "stream closed before the first delta arrived")
+      first += decoder.decode(value, { stream: true })
+    }
+    const firstAt = Date.now() - started
+    assert.ok(firstAt < 600, `first delta arrived only after ${firstAt}ms (buffered)`)
+    assert.ok(!first.includes("mondo"), "first chunk must not wait for the full answer")
+    let rest = ""
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      rest += decoder.decode(value, { stream: true })
+    }
+    const all = first + rest
+    assert.ok(all.includes("mondo"))
+    assert.ok(all.includes("[DONE]"))
+  } finally {
+    if (old === undefined) delete process.env.EMBERCODE_BASE_URL
+    else process.env.EMBERCODE_BASE_URL = old
+    await proxy.close()
+    await new Promise((resolve) => gateway.server.close(resolve))
+  }
+})
+
+test("gateway proxy sends keepalive during a 429 rotation and then streams the answer", async () => {
+  let calls = 0
+  const rotated = []
+  const gateway = await mockGateway(async (req, res) => {
+    calls++
+    if (calls === 1) {
+      res.writeHead(429, { "content-type": "application/json" })
+      res.end(JSON.stringify({ error: { message: "FreeUsageLimitError" } }))
+      return
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    sseResponse(res, { text: "dopo rotazione" })
+  })
+  const old = process.env.EMBERCODE_BASE_URL
+  process.env.EMBERCODE_BASE_URL = gateway.url
+  const config = {
+    ...structuredClone(DEFAULT_CONFIG),
+    rotateIdentity: false,
+    quickRetries: 0,
+    maxRotationsPerTurn: 1,
+    limitBudgetMs: 10000
+  }
+  const guard = {
+    active: true,
+    rotate: async ({ attempt }) => {
+      rotated.push(attempt)
+      return { ok: true, ip: "203.0.113.9", via: "WARP" }
+    }
+  }
+  const proxy = await startGatewayProxy({ config, guard, cwd: "/tmp/project", models: [], keepAliveMs: 20 })
+  try {
+    const res = await fetch(`http://127.0.0.1:${proxy.port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "deepseek-v4.1-flash-free",
+        stream: true,
+        messages: [{ role: "user", content: "ciao" }]
+      })
+    })
+    const text = await readAll(res.body)
+    assert.ok(text.includes(": keepalive"), "keepalive comment missing while rotating")
+    assert.ok(text.includes('"content":"dopo rotazione"'))
+    assert.ok(text.includes("[DONE]"))
+    assert.equal(calls, 2)
+    assert.deepEqual(rotated, [1])
+  } finally {
+    if (old === undefined) delete process.env.EMBERCODE_BASE_URL
+    else process.env.EMBERCODE_BASE_URL = old
+    await proxy.close()
+    await new Promise((resolve) => gateway.server.close(resolve))
+  }
+})
+
+test("gateway proxy ends the SSE stream with an error event on a mid-stream 429", async () => {
+  let calls = 0
+  const gateway = await mockGateway(async (req, res) => {
+    calls++
+    res.writeHead(200, { "content-type": "text/event-stream" })
+    res.write(
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "Parziale" }, finish_reason: null }] })}\n\n`
+    )
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    res.write(
+      `data: ${JSON.stringify({ error: { message: "FreeUsageLimitError" } })}\n\n`
+    )
+    res.end("data: [DONE]\n\n")
+  })
+  const old = process.env.EMBERCODE_BASE_URL
+  process.env.EMBERCODE_BASE_URL = gateway.url
+  const config = {
+    ...structuredClone(DEFAULT_CONFIG),
+    rotateIdentity: false,
+    quickRetries: 0,
+    maxRotationsPerTurn: 2
+  }
+  const guard = { active: true, rotate: async () => ({ ok: true, ip: "203.0.113.10" }) }
+  const proxy = await startGatewayProxy({ config, guard, cwd: "/tmp/project", models: [] })
+  try {
+    const res = await fetch(`http://127.0.0.1:${proxy.port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "deepseek-v4.1-flash-free",
+        stream: true,
+        messages: [{ role: "user", content: "ciao" }]
+      })
+    })
+    const text = await readAll(res.body)
+    assert.ok(text.includes('"content":"Parziale"'))
+    assert.ok(text.includes('"error"'))
+    assert.ok(text.includes("free limit reached during streaming"))
+    // A partial answer already reached the client: do not retry and duplicate it.
+    assert.equal(calls, 1)
+  } finally {
+    if (old === undefined) delete process.env.EMBERCODE_BASE_URL
+    else process.env.EMBERCODE_BASE_URL = old
+    await proxy.close()
+    await new Promise((resolve) => gateway.server.close(resolve))
+  }
+})
+
 test("forkConfig builds an EmberCode provider pointing at the local proxy", () => {
   const config = forkConfig({
     port: 12345,
@@ -211,4 +371,6 @@ test("the fork patch carries /title, /update and the EmberCode VERSION check", (
   assert.ok(patch.includes("per installare EmberCode"))
   assert.ok(patch.includes("install-root-helper.sh"))
   assert.ok(patch.includes("Update EmberCode"))
+  assert.ok(patch.includes("● WARP"), "guard status line missing from the fork patch")
+  assert.ok(patch.includes("○ guard off"))
 })
