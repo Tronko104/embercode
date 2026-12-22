@@ -1,3 +1,35 @@
+## 0.5.2 - 2026-12-22
+
+Install and update without compiling OpenCode on the user's machine.
+
+- Prebuilt TUI fork: `.github/workflows/release-fork.yml` builds
+  `embercode-linux-x64` on a GitHub Actions runner and publishes it to
+  GitHub Release `v0.5.2` with `embercode-linux-x64.sha256`.
+- `scripts/install.sh`: downloads `embercode-linux-x64` from the release,
+  verifies the SHA-256 (`fork/SHA256SUMS` and the release `.sha256`), and
+  installs it in `~/.local/share/embercode/fork/bin/embercode`. It no longer
+  downloads the OpenCode source, Bun 1.4.4 or the 2.6 GB of build dependencies.
+  Local compilation is only an explicit fallback (`EMBERCODE_BUILD_FORK=1`).
+  The installer copies only `fork/patches` and `fork/SHA256SUMS` and removes
+  failed-build leftovers (`fork/src`, `fork/node_modules`, `fork/build`).
+- `scripts/build-fork.sh`: removes its automatic temp build folder on exit
+  unless `EMBERCODE_KEEP_BUILD=1`.
+- `lib/gateway-proxy.mjs`: fixed the fork provider config for OpenCode 2.6:
+  `capabilities.tools` is now a boolean and `input`/`output` are present, so
+  OpenCode accepts the `embercode` provider instead of discarding it as
+  malformed and falling back to the built-in free provider (which failed with
+  `Update OpenCode to the latest version to use free models`). Chat now goes
+  through the local proxy to the EmberCode gateway.
+- Fork patch: `/title` is now a global command. On a chat with messages it
+  regenerates the title; on an empty session (home) it shows
+  `session is empty: send a message first` and makes no model call.
+- `/update` runs the same `scripts/install.sh` (download and verify the
+  release binary) and keeps the helper update behind `cmp` + `sudo` only when
+  the root helper files changed.
+- Tests: new `test/install-release.test.mjs` (release download + SHA-256
+  verify + cleanup, bad SHA rejection without compiling, missing asset error,
+  patch/workflow checks) and updated `test/gateway-proxy.test.mjs`: 108 tests.
+
 ## 0.5.1 - 2026-12-22
 
 Fix startup in the real network guard: `embercode` crashed with
@@ -23,9 +55,8 @@ started the local gateway proxy inside the isolated network namespace.
   non-interactive use; a non-zero helper exit prints `network guard did not
   start (exit code N)`.
 - Tests: new `test/netns-lo.test.mjs` (loopback command, helper ordering,
-  real `EADDRNOTAVAIL` in a user network namespace with `lo` down and then up,
-  plus an unassigned bind address mapped to the clear message, fork URL check,
-  non-interactive sudo checks). 104 tests.
+  real `EADDRNOTAVAIL` in a user network namespace with `lo` down and then up, plus an unassigned bind address mapped to the clear
+  message, fork URL check, non-interactive sudo checks). 104 tests.
 
 ## 0.5.0 - 2026-12-22
 
