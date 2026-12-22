@@ -16,24 +16,34 @@ import { executeTool } from "../lib/tool-run.mjs"
 import { bunBinaryPath, bunFetch } from "../lib/bun-http.mjs"
 
 test("opencodeEnvTail is the official environment block", () => {
-  const tail = opencodeEnvTail("/tmp/somewhere")
-  assert.match(tail, /^<env>\n {2}Working directory: \/tmp\/somewhere\n/)
+  const date = new Date("2026-12-22T10:00:00Z")
+  const tail = opencodeEnvTail("/tmp/somewhere", { date })
+  assert.match(tail, /^Today's date: [A-Z][a-z]{2} [A-Z][a-z]{2} \d{2} \d{4}\n/)
+  assert.match(tail, /\nHere is some useful information about the environment you are running in:\n<env>\n/)
+  assert.match(tail, /<env>\n {2}Working directory: \/tmp\/somewhere\n/)
   assert.match(tail, /\n {2}Workspace root folder: \/tmp\/somewhere\n/)
   assert.match(tail, /\n {2}Is directory a git repo: (yes|no)\n/)
-  assert.match(tail, /\n {2}Platform: linux\n<\/env>\n/)
-  assert.match(tail, /Prefer \/tmp\/opencode over generic system temporary directories/)
+  assert.match(tail, new RegExp(`\\n {2}Platform: ${process.platform}\\n`))
+  assert.match(tail, /\n {2}Prefer \/tmp\/opencode over generic system temporary directories such as \/tmp; it is pre-created and approved for external access\.\n<\/env>/)
 })
 
 test("withOpencodeEnvelope appends the block to the system prompt without mutating input", () => {
-  const original = [{ role: "system", content: "You are EmberCode." }, { role: "user", content: "hi" }]
+  const original = [{ role: "system", content: "You are an AI agent running in OpenCode." }, { role: "user", content: "hi" }]
   const messages = withOpencodeEnvelope(original, { cwd: "/tmp/proj" })
-  assert.equal(original[0].content, "You are EmberCode.")
-  assert.match(messages[0].content, /^You are EmberCode\.\n\n<env>\n {2}Working directory: \/tmp\/proj\n/)
+  assert.equal(original[0].content, "You are an AI agent running in OpenCode.")
+  assert.match(messages[0].content, /^You are an AI agent running in OpenCode\.\n\nToday's date: /)
+  assert.match(messages[0].content, /<env>\n {2}Working directory: \/tmp\/proj\n/)
   assert.equal(messages[1].content, "hi")
 
   const added = withOpencodeEnvelope([{ role: "user", content: "hi" }], { cwd: "/tmp/proj" })
   assert.equal(added[0].role, "system")
-  assert.match(added[0].content, /^<env>\n/)
+  assert.match(added[0].content, /^Today's date: /)
+})
+
+test("withOpencodeEnvelope does not duplicate the environment block", () => {
+  const once = withOpencodeEnvelope([{ role: "system", content: "base" }], { cwd: "/tmp/proj" })
+  const twice = withOpencodeEnvelope(once, { cwd: "/tmp/proj" })
+  assert.equal(twice[0].content, once[0].content)
 })
 
 test("withOfficialTools adds the official tool definitions once", () => {

@@ -1,8 +1,26 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import http from "node:http"
-import { Agent } from "../lib/agent.mjs"
+import { Agent, buildSystemPrompt } from "../lib/agent.mjs"
 import { DEFAULT_CONFIG } from "../lib/config.mjs"
+
+test("the system prompt is the official OpenCode prompt with no extra identity or language rule", () => {
+  const prompt = buildSystemPrompt({ cwd: process.cwd() })
+  assert.match(prompt, /^You are an AI agent running in OpenCode, a coding agent harness\./)
+  assert.match(prompt, /# Harness/)
+  assert.match(prompt, /# Communication/)
+  const envAt = prompt.indexOf("<env>")
+  assert.ok(envAt > 0)
+  assert.match(prompt.slice(envAt), /<\/env>/)
+  assert.doesNotMatch(prompt, /EmberCode/)
+  assert.doesNotMatch(prompt, /always answer in English/i)
+  assert.doesNotMatch(prompt, /terminal coding agent/i)
+})
+
+test("the auto JB prompt stays before the environment block", () => {
+  const prompt = buildSystemPrompt({ cwd: process.cwd(), autoJailbreak: { enabled: true, prompt: "EXTRA RULE" } })
+  assert.ok(prompt.indexOf("EXTRA RULE") < prompt.indexOf("<env>"))
+})
 
 function cloneConfig(overrides = {}) {
   return { ...structuredClone(DEFAULT_CONFIG), ...overrides }
