@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.4.1 - 2026-12-22
+
+OpenCode TUI clone and the official OpenCode system prompt.
+
+- `lib/tui.mjs` rebuilt from scratch as a clone of the official OpenCode TUI
+  (OpenCode 2.6.4, OpenTUI): two-tone block wordmark on the home screen
+  (EmberCode branding, OpenCode layout), transcript with user bar `▌`,
+  markdown, reasoning and compact tool rows, rounded composer with the
+  `build · model · context %` line, right sidebar (42 columns: session,
+  workspace/branch, context, guard, model, shortcuts, version), inline
+  permission box, compact tool rows and PgUp/PgDn scroll.
+- New `lib/themes.mjs`: OpenCode theme palettes (default `opencode` v2 and
+  `opencode-classic`, plus catppuccin, dracula, gruvbox, nord, tokyonight,
+  one-dark, solarized, monokai, matrix). `/themes` opens a live preview
+  picker; the choice is saved as `theme` in `~/.embercode/config.json`.
+- OpenCode slash commands and dialogs: `/help`, `/models` (picker), `/model`,
+  `/sessions`, `/new`, `/themes`, `/theme`, `/status`, `/clear`, `/hop`,
+  `/autojb`, `/exit` (`/quit`, `/q`). Slash autocomplete with Tab.
+- OpenCode keybinds: `ctrl+x` leader (`n` new, `l` sessions, `m` models,
+  `t` themes, `b` sidebar toggle, `s` status, `q` exit), `esc` interrupt,
+  `enter` send, `ctrl+j` newline, `ctrl+c` interrupt/clear/exit, `ctrl+d`
+  exit, `pgup`/`pgdn` scroll. Input history with up/down.
+- Guard lines (IP, WARP/VPN Gate, rotation, auto JB) are shown in the
+  sidebar and footer with the same theme colours.
+- `lib/agent.mjs`: removed the EmberCode identity and the "always answer in
+  English" rule. The system prompt is now the official OpenCode v2 prompt
+  (`system.txt` + tool guidance from `system-prompt.ts`), so the model
+  behaves like OpenCode (answers in the user's language, presents itself as
+  OpenCode, same tone). The auto JB prompt stays before the env block.
+- `lib/opencode-envelope.mjs`: env block aligned to the official
+  `instructions/builtins.ts`: `Today's date: ...`, `Here is some useful
+  information about the environment you are running in:`, `<env>` with
+  `Working directory`, `Workspace root folder` (git root), `Is directory a
+  git repo`, `Platform`, `Prefer /tmp/opencode ...` inside `<env>`, plus the
+  session-move worktree note. `withOpencodeEnvelope` does not add the block a
+  second time when the system prompt already has one.
+- Guard, providers, tools and installers are unchanged.
+- 68 tests.
+
 ## 0.4.0 - 2026-12-21
 
 WARP first, VPN Gate as the fallback exit: the guard now has two ways out.

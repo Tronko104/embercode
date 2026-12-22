@@ -4,7 +4,7 @@ EmberCode is a terminal coding agent for Linux. You run `embercode` in a project
 
 Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP, with a public VPN Gate server over OpenVPN as the fallback exit when WARP hands out addresses the free gateway already limits. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnels and the helper processes are destroyed by the kernel.
 
-Current version: 0.4.0. Terminal only (CLI + full-screen TUI), built for Arch Linux.
+Current version: 0.4.1. Terminal only (CLI + full-screen TUI), built for Arch Linux.
 
 ## What it does
 
@@ -75,18 +75,24 @@ embercode doctor --net        # full test: IP inside vs outside, gateway reachab
 
 ### TUI commands
 
+The TUI follows the official OpenCode layout: home screen with the logo, transcript, composer, right sidebar, themes and dialogs.
+
 | Command | What it does |
 | --- | --- |
-| `/help` | show help |
-| `/models` | list free models |
+| `/help` | show help and keybinds |
+| `/models` | switch model (picker) |
 | `/model <id>` | switch model |
+| `/sessions` | switch session |
+| `/new` | new session |
+| `/themes` | change theme (live preview) |
+| `/theme <name>` | change theme |
 | `/hop` | change IP by rotating WARP |
 | `/autojb on\|off` | enable or disable the extra prompt |
 | `/status` | session, guard and model status |
 | `/clear` | clear the conversation |
-| `/quit` | exit |
+| `/exit` (`/quit`) | exit |
 
-Keys: Enter sends, PgUp/PgDn scroll, Ctrl+C interrupts the turn (or clears the line, or exits), Ctrl+D exits. For `bash` commands the agent asks for permission: `y` once, `a` always in this session, `n` no. In `embercode run` there is no prompt: bash is denied unless `autoApprove` is set to `true` in the config. File tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `grep`) are confined to the working folder: paths outside it, `..` and symlinks that point outside (including dangling symlinks) are rejected.
+Keys: Enter sends, Ctrl+J new line, PgUp/PgDn scroll, Esc interrupts the turn, Ctrl+C interrupts (or clears the line, or exits), Ctrl+D exits. Leader `Ctrl+X`: `n` new session, `l` sessions, `m` models, `t` themes, `b` toggle sidebar, `s` status, `q` exit. For `bash` commands the agent asks for permission: `y` once, `a` always in this session, `n` no. In `embercode run` there is no prompt: bash is denied unless `autoApprove` is set to `true` in the config. File tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `grep`) are confined to the working folder: paths outside it, `..` and symlinks that point outside (including dangling symlinks) are rejected.
 
 ## Configuration
 
@@ -95,6 +101,7 @@ Keys: Enter sends, PgUp/PgDn scroll, Ctrl+C interrupts the turn (or clears the l
 ```json
 {
   "model": "deepseek-v4.1-flash-free",
+  "theme": "opencode",        // TUI theme (opencode, opencode-classic, catppuccin, dracula, gruvbox, nord, tokyonight, one-dark, solarized, monokai, matrix)
   "maxSteps": 40,
   "autoApprove": false,          // true allows bash without asking (also in `run`)
   "rotateOnLimit": true,
