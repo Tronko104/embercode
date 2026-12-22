@@ -9,7 +9,10 @@ terminal in raw mode / alternate screen and the updater child had no tty.
   script. The script opens `/dev/tty`, writes the sudo prompt there and reads
   the password with echo off; Ctrl+C restores echo and exits 130. Missing
   `sudo` or a cancelled password fails with a clear message and leaves the
-  previous helper installed.
+  previous helper installed. The updater child is now spawned with
+  `detached: false`: Effect's process spawner detaches children on Linux by
+  default, which removed the controlling terminal and made `/dev/tty` and
+  `sudo` fail with "a terminal is required".
 - TUI (`packages/tui/src/context/update-notification.tsx`): before
   `updater.apply()` call `renderer.suspend()` to leave the alternate screen
   and restore normal terminal mode, and always call `renderer.resume()` after

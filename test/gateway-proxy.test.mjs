@@ -378,4 +378,5 @@ test("the fork patch carries /title, /update and the EmberCode VERSION check", (
   assert.ok(patch.includes("SUDO_ASKPASS"), "updater must provide an askpass helper")
   assert.ok(patch.includes("sudo -A"), "updater must use sudo -A")
   assert.ok(patch.includes("/dev/tty"), "askpass must read the password from /dev/tty")
+  assert.ok(patch.includes("detached: false"), "updater child must keep the controlling terminal")
 })

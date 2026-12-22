@@ -133,6 +133,7 @@ test("the fork patch updater uses the release install path and supports the help
   assert.ok(patch.includes("sudo -A"))
   assert.ok(patch.includes("renderer.suspend()"))
   assert.ok(patch.includes("renderer.resume()"))
+  assert.ok(patch.includes("detached: false"))
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/release-fork.yml"), "utf8")
   assert.ok(workflow.includes("embercode-linux-x64"))
   assert.ok(workflow.includes("gh release upload"))
