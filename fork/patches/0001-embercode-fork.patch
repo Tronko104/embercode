@@ -270,6 +270,19 @@ index 32eb1052..c64c289a 100644
            dialog.clear()
          },
          category: "System",
+diff --git a/packages/tui/src/attention.ts b/packages/tui/src/attention.ts
+index 544668de..fc75eae9 100644
+--- a/packages/tui/src/attention.ts
++++ b/packages/tui/src/attention.ts
+@@ -32,7 +32,7 @@ type AttentionHost = Attention & {
+   dispose(): void
+ }
+ 
+-const DEFAULT_TITLE = "OpenCode"
++const DEFAULT_TITLE = "EmberCode"
+ const TITLE_LIMIT = 80
+ const MESSAGE_LIMIT = 240
+ const BUILTIN_SOUNDS: Record<AttentionSoundName, string> = {
 diff --git a/packages/tui/src/component/dialog-update.tsx b/packages/tui/src/component/dialog-update.tsx
 index bd4a56ce..0479be76 100644
 --- a/packages/tui/src/component/dialog-update.tsx
@@ -343,7 +356,7 @@ index db9df11f..f3195ec7 100644
            <For each={logo.left.slice(1)}>
              {(line) => <box flexDirection="row">{renderLine(line, theme.text.muted, false)}</box>}
 diff --git a/packages/tui/src/context/update-notification.tsx b/packages/tui/src/context/update-notification.tsx
-index 0b5f942d..fc8dc92e 100644
+index 0b5f942d..ba388e4c 100644
 --- a/packages/tui/src/context/update-notification.tsx
 +++ b/packages/tui/src/context/update-notification.tsx
 @@ -1,3 +1,4 @@
@@ -359,7 +372,7 @@ index 0b5f942d..fc8dc92e 100644
      const event = useEvent()
      const exit = useExit()
      const epilogue = useEpilogue()
-@@ -71,13 +73,20 @@ export const { use: useUpdateNotification, provider: UpdateNotificationProvider
+@@ -71,13 +73,24 @@ export const { use: useUpdateNotification, provider: UpdateNotificationProvider
        const current = state()
        if (!updater || !current || current.type !== "available") return
        setState({ type: "installing", version: current.version })
@@ -370,20 +383,24 @@ index 0b5f942d..fc8dc92e 100644
 -        },
 -        (error) => setState({ type: "failed", message: errorMessage(error) }),
 -      )
++      let updated = false
 +      try {
 +        // The updater may need sudo for the root helper. Leave alternate screen and raw mode so
-+        // the askpass helper can read the password from the terminal, then restore the TUI.
++        // the askpass helper can read the password from the terminal. On success the TUI stays
++        // suspended and exits cleanly instead of reopening and asking for Restart.
 +        await renderer.suspend()
 +        try {
 +          await updater.apply(current.version)
++          updated = true
 +        } finally {
-+          await renderer.resume()
++          if (!updated) await renderer.resume()
 +        }
-+        epilogue.updatedVersion(current.version)
-+        setState({ type: "installed", version: current.version })
 +      } catch (error) {
 +        setState({ type: "failed", message: errorMessage(error) })
++        return
 +      }
++      epilogue.updatedVersion(current.version)
++      exit()
      }
  
      const check = async (signal: AbortSignal) => {
@@ -440,20 +457,46 @@ index d03625d2..c02798e8 100644
        totalCost > 0 ? money.format(totalCost) : undefined,
      ].filter((item): item is string => Boolean(item))
 diff --git a/packages/tui/src/logo.ts b/packages/tui/src/logo.ts
-index 8c570fb9..06565a64 100644
+index 8c570fb9..a1d3eb7f 100644
 --- a/packages/tui/src/logo.ts
 +++ b/packages/tui/src/logo.ts
 @@ -1,5 +1,10 @@
  export const logo = {
 -  left: ["                   ", "█▀▀█ █▀▀█ █▀▀█ █▀▀▄", "█__█ █__█ █^^^ █__█", "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀~~▀"],
 +  left: [
-+    "           ▄             ",
-+    "█▀▀█ █▀█▀█ █▀▀█ █▀▀█ █▀▀█",
-+    "█^^^ █_█_█ █__█ █^^^ █__ ",
-+    "▀▀▀▀ ▀▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀ ",
++    "           ▄            ",
++    "█▀▀█ █▀█▀█ █▀▀█ █▀▀█ █▀▀",
++    "█^^^ █_█_█ █__█ █^^^ █__",
++    "▀▀▀▀ ▀▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀",
 +  ],
    right: ["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█", "█___ █__█ █__█ █^^^", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"],
  }
+ 
+diff --git a/packages/tui/src/mini/runtime.lifecycle.ts b/packages/tui/src/mini/runtime.lifecycle.ts
+index dcbc46ed..95d9e733 100644
+--- a/packages/tui/src/mini/runtime.lifecycle.ts
++++ b/packages/tui/src/mini/runtime.lifecycle.ts
+@@ -180,7 +180,7 @@ export async function createRuntimeLifecycle(input: LifecycleInput): Promise<Lif
+   const setTitle = (title?: string) => {
+     setSession({ id: input.getSessionID?.() ?? input.sessionID, title })
+     if (input.host.platform !== "linux") return
+-    if (!title || isFallbackTitle(title)) return setTerminalTitle(renderer, "OpenCode")
++    if (!title || isFallbackTitle(title)) return setTerminalTitle(renderer, "EmberCode")
+     setTerminalTitle(renderer, `OC | ${title.length > 40 ? title.slice(0, 37) + "…" : title}`)
+   }
+   setTitle(input.sessionTitle)
+diff --git a/packages/tui/src/mini/splash.ts b/packages/tui/src/mini/splash.ts
+index 123b224f..0c1c6dc9 100644
+--- a/packages/tui/src/mini/splash.ts
++++ b/packages/tui/src/mini/splash.ts
+@@ -181,7 +181,7 @@ function buildExit(input: SplashWriterInput, ctx: ScrollbackRenderContext): Scro
+   const body_left = (mark[0]?.length ?? 0) + 2
+   const session = "Session  "
+   const label = "Continue "
+-  const command = `opencode mini -s ${meta.session_id}`
++  const command = `embercode mini -s ${meta.session_id}`
+   const wide = body_left + stringWidth(label + command) <= width
+   const commandHeight = wide ? 1 : Math.ceil(stringWidth(command) / width)
  
 diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
 index ddba5555..81646b4e 100644
@@ -470,3 +513,37 @@ index ddba5555..81646b4e 100644
                </FadeInText>
              </box>
            </Show>
+diff --git a/packages/tui/src/util/error.ts b/packages/tui/src/util/error.ts
+index 33dff7be..51ad7b63 100644
+--- a/packages/tui/src/util/error.ts
++++ b/packages/tui/src/util/error.ts
+@@ -24,7 +24,7 @@ export function cliErrorMessage(input: unknown): string | undefined {
+     return [
+       `Model not found: ${field(model, "providerID")}/${field(model, "modelID")}`,
+       ...(suggestions.length ? ["Did you mean: " + suggestions.join(", ")] : []),
+-      "Try: `opencode models` to list available models",
++      "Try: `embercode models` to list available models",
+       "Or check your config (opencode.json) provider/model names",
+     ].join("\n")
+   }
+diff --git a/packages/tui/src/util/presentation.ts b/packages/tui/src/util/presentation.ts
+index d6416a02..ed861172 100644
+--- a/packages/tui/src/util/presentation.ts
++++ b/packages/tui/src/util/presentation.ts
+@@ -33,10 +33,14 @@ export function epilogue(input: { readonly session?: SessionEpilogue; readonly u
+     ...wordmark("  "),
+     "",
+     ...(input.updatedVersion
+-      ? [`  ${dim}Run ${reset}${bold}opencode${reset}${dim} to use ${reset}${bold}${input.updatedVersion}${reset}`, ""]
++      ? [
++          `  ${dim}EmberCode aggiornato a ${reset}${bold}${input.updatedVersion}${reset}${dim}, riavvia con ${reset}${bold}embercode${reset}`,
++          `  ${dim}Run ${reset}${bold}embercode${reset}${dim} to use ${reset}${bold}${input.updatedVersion}${reset}`,
++          "",
++        ]
+       : []),
+     ...(input.session
+-      ? [row("Session", input.session.title), row("Continue", `opencode -s ${input.session.sessionID}`), ""]
++      ? [row("Session", input.session.title), row("Continue", `embercode -s ${input.session.sessionID}`), ""]
+       : []),
+   ].join("\n")
+ }

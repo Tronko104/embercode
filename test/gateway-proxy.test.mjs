@@ -381,21 +381,56 @@ test("the fork patch carries /title, /update and the EmberCode VERSION check", (
   assert.ok(patch.includes("detached: false"), "updater child must keep the controlling terminal")
 })
 
-test("the fork patch carries the two-tone embercode block wordmark", () => {
+test("the fork patch carries the aligned two-tone embercode block wordmark", () => {
   const patch = fs.readFileSync(path.join(process.cwd(), "fork/patches/0001-embercode-fork.patch"), "utf8")
   const added = patch
     .split("\n")
     .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
     .join("\n")
-  assert.ok(added.includes("█▀▀█ █▀█▀█ █▀▀█ █▀▀█ █▀▀█"), "left half must spell ember")
-  assert.ok(patch.includes("█▀▀▀ █▀▀█ █▀▀█ █▀▀█"), "right half must spell code")
-  assert.ok(added.includes("embercode"), "narrow fallback must show the EmberCode name")
-  assert.ok(added.includes("dimensions().width < totalWidth + 4"), "wordmark must stack on narrow terminals")
-  assert.ok(patch.includes("packages/tui/src/logo.ts"), "logo source must be patched")
-  assert.ok(patch.includes("packages/tui/src/component/logo.tsx"), "logo component must be patched")
   const removed = patch
     .split("\n")
     .filter((line) => line.startsWith("-") && !line.startsWith("---"))
     .join("\n")
+  const leftRows = [
+    "           ▄            ",
+    "█▀▀█ █▀█▀█ █▀▀█ █▀▀█ █▀▀",
+    "█^^^ █_█_█ █__█ █^^^ █__",
+    "▀▀▀▀ ▀▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀",
+  ]
+  const rightRows = [
+    "             ▄     ",
+    "█▀▀▀ █▀▀█ █▀▀█ █▀▀█",
+    "█___ █__█ █__█ █^^^",
+    "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀",
+  ]
+  for (const row of leftRows) assert.ok(added.includes(row), `left row missing: ${row}`)
+  for (const row of rightRows) assert.ok(patch.includes(row), `right row missing: ${row}`)
+  assert.ok(leftRows.every((row) => row.length === 24), "all left rows must be 24 columns")
+  assert.ok(rightRows.every((row) => row.length === 19), "all right rows must be 19 columns")
   assert.ok(removed.includes("█▀▀█ █▀▀█ █▀▀█ █▀▀▄"), "the old OpenCode wordmark must be removed")
+  assert.ok(added.includes("embercode"), "narrow fallback must show the EmberCode name")
+  assert.ok(added.includes("dimensions().width < totalWidth + 4"), "wordmark must stack on narrow terminals")
+})
+
+test("the fork patch fixes post-exit text and closes once after a successful update", () => {
+  const patch = fs.readFileSync(path.join(process.cwd(), "fork/patches/0001-embercode-fork.patch"), "utf8")
+  const added = patch
+    .split("\n")
+    .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+    .join("\n")
+  const removed = patch
+    .split("\n")
+    .filter((line) => line.startsWith("-") && !line.startsWith("---"))
+    .join("\n")
+  assert.ok(patch.includes("EmberCode aggiornato a ${reset}${bold}${input.updatedVersion}"))
+  assert.ok(patch.includes("Run ${reset}${bold}embercode${reset}${dim} to use ${reset}${bold}${input.updatedVersion}"))
+  assert.ok(patch.includes("row(\"Continue\", `embercode -s ${input.session.sessionID}`)"))
+  assert.ok(patch.includes("const command = `embercode mini -s ${meta.session_id}`"))
+  assert.ok(patch.includes("Try: `embercode models` to list available models"))
+  assert.ok(patch.includes("const DEFAULT_TITLE = \"EmberCode\""))
+  assert.ok(added.includes("if (!updated) await renderer.resume()"), "failed updates must resume the TUI")
+  assert.ok(added.includes("epilogue.updatedVersion(current.version)"))
+  assert.ok(!added.includes('setState({ type: "installed", version: current.version })'), "successful update must not show Restart")
+  assert.ok(removed.includes('setState({ type: "installed", version: current.version })'), "the Restart state must be removed from install()")
+  assert.ok(added.includes("exit()"), "successful update must exit cleanly")
 })

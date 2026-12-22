@@ -88,22 +88,34 @@ is the only delta on upstream:
   `sudo .../install-root-helper.sh` only when a helper `FILES` entry differs
   from `/usr/local/libexec/embercode`. Before calling the updater the TUI
   calls `renderer.suspend()` (leaves the alternate screen, restores cooked
-  mode and cursor), and always calls `renderer.resume()` afterwards. The
-  updater child runs with `detached: false` so it stays in the TUI session
-  and keeps the controlling terminal. The helper install uses `sudo -A` with a
-  temporary askpass script that opens `/dev/tty`, prints the sudo prompt and
-  reads the password with echo off (Ctrl+C restores echo and exits 130). Missing `sudo` or a cancelled prompt
-  fails with a clear message; the old helper stays installed. Network /
-  download errors leave the system unchanged. It never installs OpenCode.
+  mode and cursor). The updater child runs with `detached: false` so it stays
+  in the TUI session and keeps the controlling terminal. The helper install
+  uses `sudo -A` with a temporary askpass script that opens `/dev/tty`,
+  prints the sudo prompt and reads the password with echo off (Ctrl+C restores
+  echo and exits 130). When the update succeeds the TUI stays suspended and
+  calls `exit()`: it closes once with exit code 0 and the epilogue prints the
+  `embercode` wordmark plus `EmberCode aggiornato a vX, riavvia con embercode`
+  and `Run embercode to use vX`; there is no reopening and no Restart dialog.
+  If `sudo` is missing, the prompt is cancelled or any step fails, the TUI
+  calls `renderer.resume()`, stays open and the dialog shows the error; the
+  old helper stays installed. Network / download errors leave the system
+  unchanged. It never installs OpenCode.
 - Guard status in the home footer and in the prompt footer: `● WARP <ip>` when `EMBERCODE_IN_GUARD=1` (`EMBERCODE_EGRESS_IP` is the current egress IP) or `○ guard off` without the guard.
 - Branding: EmberCode window title, update dialog texts and the home
   wordmark. `packages/tui/src/logo.ts` replaces the OpenCode block wordmark
-  with `embercode`: left `ember` (grey, 25 columns) and right `code` (white,
-  19 columns), same four-row block style and shadow glyphs, 45 columns in
-  total. `component/logo.tsx` computes the width, uses the stacked fallback
-  below 49 columns (25 + 1 gap + 19 + 4 padding) and plain bold `embercode`
-  below 22 columns. The epilogue wordmark in `util/presentation.ts` uses the
-  same `logo` object, so it also shows `embercode` after exit.
+  with `embercode`: left `ember` (grey, 24 columns) and right `code` (white,
+  19 columns), same four-row block style and shadow glyphs, 44 columns in
+  total. Every glyph keeps the original 4-column outline style; `m` is 5
+  columns wide (three stems and two shadow cells) and `r` is 3 columns wide
+  so all rows are aligned and no letter has trailing blanks. `component/logo.tsx`
+  computes the width, uses the stacked fallback below 48 columns
+  (24 + 1 gap + 19 + 4 padding) and plain bold `embercode` below 22 columns.
+  The epilogue wordmark in `util/presentation.ts` uses the same `logo` object,
+  so it also shows `embercode` after exit; startup/continue strings use
+  `embercode` (`Run embercode to use vX`, `Continue embercode -s <id>`,
+  `embercode mini -s <id>`, `embercode models`), while internal identifiers,
+  file names (`opencode.json`), provider IDs, event names and URLs stay as
+  upstream.
 
 `lib/cli.mjs` starts the fork only after the guard is up. Inside the
 namespace it starts `lib/gateway-proxy.mjs` on `127.0.0.1` with the model list

@@ -1,3 +1,33 @@
+## 0.5.6 - 2026-12-22
+
+Home wordmark, post-exit text and clean update close after the 0.5.4 -> 0.5.5
+`/update` test on Arch.
+
+- Home wordmark rebuilt from pixel grids on the original OpenCode v2.6.4
+  block font (same four-row style, `█▀▀█ / █__█ / ▀▀▀▀` outlines and shadow
+  cells). `ember` is grey and `code` is white; the wordmark is 44 columns
+  wide (24 + 1 gap + 19). Glyphs are 4 columns wide like upstream; `m` uses
+  5 columns (three stems with two shadow cells) and `r` uses 3 columns (no
+  trailing blanks), so letter spacing and all row widths are aligned. The
+  logo stacks below 48 columns and falls back to plain bold `embercode`
+  below 22 columns. Rendered in a PTY before release.
+- Post-exit epilogue (`packages/tui/src/util/presentation.ts`) now prints the
+  `embercode` wordmark, `EmberCode aggiornato a vX, riavvia con embercode`
+  and `Run embercode to use vX` (was `Run opencode ...`). Startup/continue
+  strings that still said `opencode` were changed to `embercode`:
+  `Continue embercode -s <id>`, `embercode mini -s <id>`, `embercode models`,
+  and the fallback terminal/window title. Internal identifiers, event names,
+  provider IDs, `opencode.json` and URLs are unchanged.
+- `/update` flow: after a successful update the TUI no longer resumes and
+  asks for Restart. It stays suspended, exits cleanly with code 0 and prints
+  the epilogue message; start `embercode` again for the new version. If the
+  update fails or the password prompt is cancelled, the TUI resumes as
+  before and shows the error. Verified in a PTY from 0.5.4: askpass prompt,
+  one exit, installed VERSION 0.5.6.
+- Fork patch regenerated; tests check the new wordmark rows, the epilogue
+  strings and the single-exit update flow.
+- Version 0.5.6; release binary rebuilt, `fork/SHA256SUMS` updated.
+
 ## 0.5.5 - 2026-12-22
 
 EmberCode home wordmark and `/update` test release from 0.5.4.
