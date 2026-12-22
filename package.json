@@ -1,6 +1,6 @@
 {
   "name": "embercode",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "EmberCode CLI: a Linux-first terminal coding agent that routes model traffic through an isolated WireGuard tunnel with automatic IP rotation and a VPN Gate fallback exit.",
   "type": "module",
   "private": false,
