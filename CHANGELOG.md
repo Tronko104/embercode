@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.4.3 - 2026-12-22
+
+`/title` and `/update` are back in the TUI, in the same minimal OpenCode style.
+
+- `/title`: reads the current session conversation, asks the model for a
+  short title on a separate agent call (same environment block, identity and
+  rotation; the request is not appended to the conversation) and renames the
+  session. The new title shows at once in the top tab bar and in the sessions
+  dialog. On an empty session it shows `session is empty: send a message
+  first` and does not call the model. Listed in `/help` and `ctrl+p`
+  (`Rename session`).
+- Startup version check (`lib/updater.mjs`): once at TUI start it fetches
+  `https://raw.githubusercontent.com/Tronko104/embercode/main/VERSION` (no
+  auto-update, no auto-install, silent on errors). When a newer version
+  exists, the home screen shows `/update per installare EmberCode vX`.
+- `/update`: suspends the TUI (terminal restored so sudo can ask the
+  password), downloads `https://github.com/Tronko104/embercode/archive/refs/heads/main.tar.gz`,
+  extracts it into a temporary folder, runs `scripts/install.sh`, reinstalls
+  the root helper with `sudo .../install-root-helper.sh` only if a file in
+  the helper `FILES` changed or is missing (SHA-256 compare with
+  `/usr/local/libexec/embercode`), checks the installed `VERSION`, cleans the
+  temp folder and shows `EmberCode vX installed · restart embercode`. A
+  network or download failure shows `update failed: ...` and changes
+  nothing. It only touches EmberCode, never OpenCode. Listed in `/help` and
+  `ctrl+p` (`Update EmberCode`).
+- New `lib/title.mjs` and `lib/updater.mjs`; `lib/tui.mjs` wires the
+  commands, the home-screen notice, suspend/resume for the installer and
+  test hooks for the update/title functions.
+- Tests: new `test/tui-title-update.test.mjs` and `test/updater.test.mjs`
+  (version compare, startup check, tarball install in a temp folder, helper
+  skip/changed cases, download and extract failures, version mismatch).
+- Guard, providers, prompt, WARP/VPN Gate and rotation are unchanged. 93 tests.
+
 ## 0.4.2 - 2026-12-22
 
 Faithful OpenCode 2.6.4 home screen and session view, verified against the
