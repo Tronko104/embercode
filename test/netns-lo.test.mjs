@@ -120,6 +120,6 @@ test("real network namespace: lo down fails with clear error, lo up lets the pro
 test("the launcher uses sudo non-interactively for the guard helper", () => {
   const launcher = fs.readFileSync("lib/launcher.mjs", "utf8")
   assert.ok(launcher.includes('spawnSync("sudo", ["-n", "true"]'))
-  assert.ok(launcher.includes('spawnSync("sudo", ["-n", "env"')))
+  assert.ok(launcher.includes('spawnSync("sudo", ["-n", "env"'))
   assert.match(launcher, /sudo credentials are not cached for non-interactive use/)
 })
