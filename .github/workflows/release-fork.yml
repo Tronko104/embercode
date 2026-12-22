@@ -1,0 +1,49 @@
+name: Release fork binary
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - VERSION
+      - fork/patches/0001-embercode-fork.patch
+      - scripts/build-fork.sh
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fork:
+    name: build linux-x64 fork
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build fork binary
+        run: bash scripts/build-fork.sh dist/embercode-linux-x64
+      - name: Checksums and notes
+        run: |
+          cd dist
+          sha256sum embercode-linux-x64 > embercode-linux-x64.sha256
+          SHA="$(awk '{print $1}' embercode-linux-x64.sha256)"
+          V="$(cat ../VERSION)"
+          {
+            echo "EmberCode v${V} - official OpenCode v2.6.4 TUI fork binary for Linux x64."
+            echo ""
+            echo "Install with:"
+            echo '```'
+            echo "curl -fsSL https://raw.githubusercontent.com/Tronko104/embercode/main/scripts/install-online.sh | bash"
+            echo '```'
+            echo ""
+            echo "SHA-256 of \`embercode-linux-x64\`: \`${SHA}\`"
+          } > notes.md
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="$(cat VERSION)"
+          if gh release view "v${V}" >/dev/null 2>&1; then
+            gh release edit "v${V}" --title "EmberCode v${V}" --notes-file dist/notes.md
+          else
+            gh release create "v${V}" --target "${GITHUB_SHA}" --title "EmberCode v${V}" --notes-file dist/notes.md
+          fi
+          gh release upload "v${V}" dist/embercode-linux-x64 dist/embercode-linux-x64.sha256 --clobber

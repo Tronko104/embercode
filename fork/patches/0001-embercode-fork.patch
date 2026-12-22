@@ -90,13 +90,13 @@ index 0c38bab2..edc38d91 100644
 +      "trap 'rm -rf \"$tmp\"' EXIT",
 +      'curl -fsSL "https://github.com/Tronko104/embercode/archive/refs/heads/main.tar.gz" | tar -xz -C "$tmp" --strip-components=1',
 +      'bash "$tmp/scripts/install.sh"',
-+      'helper="/usr/local/libexec/embercode"',
++      'helper="${EMBERCODE_HELPER_DIR:-/usr/local/libexec/embercode}"',
 +      'changed=0',
-+      `FILES="$(sed -n 's/^FILES=\"\\(.*\\)\"/\\1/p' "$tmp/scripts/install-root-helper.sh")"`,
++      `FILES="$(sed -n 's/^FILES="\\(.*\\)"/\\1/p' "$tmp/scripts/install-root-helper.sh")"`,
 +      'for f in $FILES; do cmp -s "$tmp/lib/$f" "$helper/$f" || changed=1; done',
 +      'if [ "$changed" = 1 ]; then sudo "$tmp/scripts/install-root-helper.sh"; fi',
 +    ].join("\n")
-+    const result = yield* exec(["bash", "-lc", script], "5 minutes")
++    const result = yield* exec(["bash", "-lc", script], "10 minutes")
 +    if (result.code !== 0)
 +      return yield* Effect.fail(
 +        new Error(conciseDetail(result.stderr) || conciseDetail(result.stdout) || `installer exited with code ${result.code}`),
@@ -183,7 +183,7 @@ index 32eb1052..c4f9ff6c 100644
            dialog.clear()
          },
          category: "System",
- diff --git a/packages/tui/src/component/dialog-update.tsx b/packages/tui/src/component/dialog-update.tsx
+diff --git a/packages/tui/src/component/dialog-update.tsx b/packages/tui/src/component/dialog-update.tsx
 index bd4a56ce..0479be76 100644
 --- a/packages/tui/src/component/dialog-update.tsx
 +++ b/packages/tui/src/component/dialog-update.tsx

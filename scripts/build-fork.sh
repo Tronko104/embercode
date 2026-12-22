@@ -7,11 +7,18 @@
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:-$DIR/fork/bin/embercode}"
-VERSION="$(cat "$DIR/VERSION" 2>/dev/null | tr -d '[:space:]' || echo 0.5.0)"
+VERSION="$(cat "$DIR/VERSION" 2>/dev/null | tr -d '[:space:]' || echo 0.5.2)"
 OPENCODE_REF="${OPENCODE_FORK_REF:-v2.6.4}"
 BUN_VERSION="${EMBERCODE_BUILD_BUN_VERSION:-1.4.4}"
 PATCH_FILE="$DIR/fork/patches/0001-embercode-fork.patch"
-TMP_ROOT="${EMBERCODE_BUILD_DIR:-$(mktemp -d /tmp/embercode-fork.XXXXXX)}"
+if [ -n "${EMBERCODE_BUILD_DIR:-}" ]; then
+  TMP_ROOT="$EMBERCODE_BUILD_DIR"
+else
+  TMP_ROOT="$(mktemp -d /tmp/embercode-fork.XXXXXX)"
+  if [ "${EMBERCODE_KEEP_BUILD:-0}" != "1" ]; then
+    trap 'rm -rf "$TMP_ROOT"' EXIT
+  fi
+fi
 mkdir -p "$TMP_ROOT"
 SRC="${EMBERCODE_OPENCODE_SRC:-$TMP_ROOT/opencode}"
 

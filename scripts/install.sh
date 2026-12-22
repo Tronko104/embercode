@@ -63,23 +63,72 @@ echo "-> installing EmberCode into $DEST ..."
 rm -rf "$DEST/lib" "$DEST/scripts" "$DEST/bin" "$DEST/docs" "$DEST/fork"
 mkdir -p "$DEST/bin"
 cp -r "$DIR/lib" "$DIR/scripts" "$DIR/docs" "$DIR/VERSION" "$DIR/package.json" "$DIR/README.md" "$DIR/LICENSE" "$DEST/"
-if [ -d "$DIR/fork" ]; then cp -r "$DIR/fork" "$DEST/"; fi
+mkdir -p "$DEST/fork"
+if [ -d "$DIR/fork/patches" ]; then cp -r "$DIR/fork/patches" "$DEST/fork/"; fi
+if [ -f "$DIR/fork/SHA256SUMS" ]; then cp "$DIR/fork/SHA256SUMS" "$DEST/fork/"; fi
 cp "$DIR/bin/embercode" "$DEST/bin/embercode"
 chmod +x "$DEST/bin/embercode" "$DEST/scripts/install.sh" "$DEST/scripts/uninstall.sh" "$DEST/scripts/install-root-helper.sh" "$DEST/scripts/uninstall-root-helper.sh" "$DEST/scripts/build-fork.sh"
 ln -sf "$DEST/bin/embercode" "$BIN/embercode"
 
-# TUI: official OpenCode v2.6.4 fork built from our patch.
+# TUI: official OpenCode v2.6.4 fork, downloaded from the GitHub release and
+# verified with SHA-256. Local compilation is only an explicit fallback.
+VERSION="$(cat "$DEST/VERSION")"
+rm -rf "$DEST/fork/src" "$DEST/fork/node_modules" "$DEST/fork/build" \
+  "$DIR/fork/src" "$DIR/fork/node_modules" "$DIR/fork/build"
 mkdir -p "$DEST/fork/bin"
 FORK_BIN="$DEST/fork/bin/embercode"
+FORK_TMP="$(mktemp -d /tmp/embercode-fork-dl.XXXXXX)"
+trap 'rm -rf "$FORK_TMP"' EXIT
+
+fetch_release_fork() {
+  local arch asset url expected sha_url
+  arch="$(uname -m)"
+  if [ "$arch" != "x86_64" ]; then
+    echo "-> release TUI: nessun binario precompilato per $arch" >&2
+    return 1
+  fi
+  asset="embercode-linux-x64"
+  url="${EMBERCODE_FORK_URL:-https://github.com/Tronko104/embercode/releases/download/v${VERSION}/${asset}}"
+  sha_url="${url}.sha256"
+  echo "-> scarico la TUI EmberCode v${VERSION} dalla release..."
+  if ! curl -fsSL --retry 2 --connect-timeout 20 "$url" -o "$FORK_TMP/$asset"; then
+    return 1
+  fi
+  expected=""
+  if [ -f "$DIR/fork/SHA256SUMS" ]; then
+    expected="$(awk -v v="v${VERSION}" '$1 == v { print $2; exit }' "$DIR/fork/SHA256SUMS")"
+  fi
+  if [ -z "$expected" ]; then
+    if curl -fsSL --retry 2 --connect-timeout 20 "$sha_url" -o "$FORK_TMP/$asset.sha256"; then
+      expected="$(awk '{ print $1; exit }' "$FORK_TMP/$asset.sha256")"
+    fi
+  fi
+  if [ -z "$expected" ]; then
+    echo "!! SHA-256 della TUI non disponibile per v${VERSION}." >&2
+    return 1
+  fi
+  if ! printf '%s  %s\n' "$expected" "$FORK_TMP/$asset" | sha256sum -c - >/dev/null 2>&1; then
+    echo "!! SHA-256 della TUI non valido per v${VERSION}: download rifiutato." >&2
+    return 1
+  fi
+  cp "$FORK_TMP/$asset" "$FORK_BIN"
+  chmod +x "$FORK_BIN"
+  echo "-> TUI EmberCode v${VERSION} verificata e installata."
+  return 0
+}
+
 if [ -n "${EMBERCODE_FORK_BIN:-}" ] && [ -x "$EMBERCODE_FORK_BIN" ]; then
   echo "-> installo la TUI EmberCode da $EMBERCODE_FORK_BIN ..."
   cp "$EMBERCODE_FORK_BIN" "$FORK_BIN"
-elif [ -x "$DIR/fork/bin/embercode" ] && [ "${EMBERCODE_REBUILD_TUI:-0}" != "1" ]; then
-  echo "-> installo la TUI EmberCode..."
-  cp "$DIR/fork/bin/embercode" "$FORK_BIN"
-else
-  echo "-> compilo la TUI EmberCode dal sorgente ufficiale OpenCode v2.6.4 (la prima volta scarica circa 2,6 GB e richiede qualche minuto)..."
-  bash "$DIR/scripts/build-fork.sh" "$FORK_BIN"
+elif ! fetch_release_fork; then
+  if [ "${EMBERCODE_BUILD_FORK:-0}" = "1" ]; then
+    echo "-> scarico/compilo la TUI dal sorgente ufficiale OpenCode v2.6.4 (fallback esplicito, circa 2,6 GB)..."
+    bash "$DIR/scripts/build-fork.sh" "$FORK_BIN"
+  else
+    echo "!! Download del binario TUI v${VERSION} fallito (release GitHub non disponibile o checksum errato)." >&2
+    echo "   Riprova piu tardi. Per compilare in locale (circa 2,6 GB) usa: EMBERCODE_BUILD_FORK=1 bash scripts/install.sh" >&2
+    exit 1
+  fi
 fi
 chmod +x "$FORK_BIN" "$DEST/scripts/build-fork.sh"
 install_bun
