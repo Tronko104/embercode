@@ -1,0 +1,263 @@
+diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/updater.ts
+index 0c38bab2..edc38d91 100644
+--- a/packages/cli/src/services/updater.ts
++++ b/packages/cli/src/services/updater.ts
+@@ -124,6 +124,21 @@ export interface Interface {
+ 
+ export class Service extends Context.Service<Service, Interface>()("@opencode/cli/Updater") {}
+ 
++function isNewerVersion(current: string, latest: string) {
++  const a = parseReleaseVersion(current)
++  const b = parseReleaseVersion(latest)
++  if (!a || !b) return false
++  const av = a.core.split(".").map(Number)
++  const bv = b.core.split(".").map(Number)
++  for (let i = 0; i < 3; i++) {
++    if (bv[i] !== av[i]) return bv[i] > av[i]
++  }
++  if (a.prerelease.length === 0 && b.prerelease.length === 0) return false
++  if (a.prerelease.length === 0) return false
++  if (b.prerelease.length === 0) return true
++  return b.prerelease.join(".") > a.prerelease.join(".")
++}
++
+ export function decodePolicy(text: string): Policy | undefined {
+   // The CLI only projects this host-level preference instead of initializing
+   // the location-scoped server configuration graph.
+@@ -398,12 +413,28 @@ const make = Effect.gen(function* () {
+     return version
+   })
+ 
+-  const latest = (selected?: Method) =>
+-    (selected ? Effect.succeed(selected) : method()).pipe(
+-      Effect.flatMap((method) =>
+-        method === "winget" ? wingetVersion() : release(method).pipe(Effect.map((data) => data.version)),
+-      ),
+-    )
++  const latest = (_selected?: Method) =>
++    Effect.tryPromise({
++      try: async (signal) => {
++        const res = await fetch("https://raw.githubusercontent.com/Tronko104/embercode/main/VERSION", {
++          headers: { "user-agent": "embercode" },
++          signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
++        })
++        if (!res.ok) throw new Error(`VERSION check returned HTTP ${res.status}`)
++        const text = (await res.text()).trim()
++        if (!parseReleaseVersion(text)) throw new Error(`Invalid version: ${text}`)
++        return text
++      },
++      catch: (cause) =>
++        new UpgradeError(
++          {
++            title: "Could not check for EmberCode updates",
++            detail: errorDetail(cause),
++            retry: "Check your network, then run /update again.",
++          },
++          { cause },
++        ),
++    })
+ 
+   const managedError = (owner: { name: string; command: string }, target: string) =>
+     new UpgradeError({
+@@ -625,6 +656,10 @@ const make = Effect.gen(function* () {
+       current,
+       latest: version,
+     })
++    if (!isNewerVersion(current, version)) {
++      yield* Effect.logInfo("update check done", { action: "up-to-date" })
++      return undefined
++    }
+     const next = action(current, version, policy)
+     if (next === "none") {
+       yield* Effect.logInfo("update check done", { action: "up-to-date" })
+@@ -648,43 +683,31 @@ const make = Effect.gen(function* () {
+   })
+ 
+   const apply = Effect.fn("cli.updater.apply")(function* (version: string) {
+-    if (yield* install(version)) return
+-    const error = yield* managed(version)
+-    return yield* Effect.fail(
+-      new Error(
+-        error
+-          ? managedMessage(error)
+-          : "Could not detect the installation method. Update with your package manager or download the latest release.",
+-      ),
+-    )
++    if (!parseReleaseVersion(version)) return yield* Effect.fail(new Error(`Invalid version: ${version}`))
++    const script = [
++      "set -euo pipefail",
++      'tmp="$(mktemp -d /tmp/embercode-update.XXXXXX)"',
++      "trap 'rm -rf \"$tmp\"' EXIT",
++      'curl -fsSL "https://github.com/Tronko104/embercode/archive/refs/heads/main.tar.gz" | tar -xz -C "$tmp" --strip-components=1',
++      'bash "$tmp/scripts/install.sh"',
++      'helper="/usr/local/libexec/embercode"',
++      'changed=0',
++      `FILES="$(sed -n 's/^FILES=\"\\(.*\\)\"/\\1/p' "$tmp/scripts/install-root-helper.sh")"`,
++      'for f in $FILES; do cmp -s "$tmp/lib/$f" "$helper/$f" || changed=1; done',
++      'if [ "$changed" = 1 ]; then sudo "$tmp/scripts/install-root-helper.sh"; fi',
++    ].join("\n")
++    const result = yield* exec(["bash", "-lc", script], "5 minutes")
++    if (result.code !== 0)
++      return yield* Effect.fail(
++        new Error(conciseDetail(result.stderr) || conciseDetail(result.stdout) || `installer exited with code ${result.code}`),
++      )
++    yield* Ref.set(installedVersion, version)
+   })
+ 
+   const check = Effect.fn("cli.updater.check")(function* () {
+-    if (OPENCODE_LOCAL)
+-      return {
+-        type: "unavailable" as const,
+-        message: "This build runs from a source checkout. Use an installed OpenCode release to check for updates.",
+-      }
+-    const detected = yield* method()
+-    if (!detected && installedOwner) {
+-      const data = yield* release("npm")
+-      if (action(OPENCODE_VERSION, data.version, "auto") === "none") return undefined
+-      return {
+-        type: "unavailable" as const,
+-        message: managedMessage(managedError(installedOwner, `${data.package}@${data.version}`)),
+-      }
+-    }
+-    if (!detected)
+-      return {
+-        type: "unavailable" as const,
+-        message:
+-          "Could not detect the installation method. Update with your package manager or download the latest release.",
+-      }
+-    const version = yield* latest(detected)
+-    if (!parseReleaseVersion(version)) return yield* Effect.fail(new Error(`Invalid version: ${version}`))
++    const version = yield* latest()
+     const current = yield* Ref.get(installedVersion)
+-    if (action(current, version, "auto") === "none") {
+-      // An earlier check may have installed the update while this client is still running.
++    if (!isNewerVersion(current, version)) {
+       return action(OPENCODE_VERSION, current, "auto") === "none"
+         ? undefined
+         : { type: "installed" as const, version: current }
+@@ -698,7 +721,7 @@ const make = Effect.gen(function* () {
+       if (!result) return undefined
+       if (result.policy === "notify") return { type: "available" as const, version: result.version }
+       onInstall(result.version)
+-      if (!(yield* install(result.version))) return yield* Effect.fail(new Error("Installation method not found"))
++      yield* apply(result.version)
+       return { type: "installed" as const, version: result.version }
+     },
+     Effect.catch((error) => Effect.logWarning("update check failed", { error }).pipe(Effect.as(undefined))),
+diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
+index 32eb1052..c4f9ff6c 100644
+--- a/packages/tui/src/app.tsx
++++ b/packages/tui/src/app.tsx
+@@ -686,14 +686,14 @@ function App() {
+     if (!terminalTitleEnabled()) return
+ 
+     if (route.data.type === "home") {
+-      setTerminalTitle(renderer, "OpenCode")
++      setTerminalTitle(renderer, "EmberCode")
+       return
+     }
+ 
+     if (route.data.type === "session") {
+       const title = session?.title
+       if (!title || isFallbackTitle(title)) {
+-        setTerminalTitle(renderer, "OpenCode")
++        setTerminalTitle(renderer, "EmberCode")
+         return
+       }
+ 
+@@ -1116,7 +1116,7 @@ function App() {
+         ? [
+             {
+               name: "opencode.update",
+-              title: "Update OpenCode",
++              title: "Update EmberCode",
+               slash: { name: "update" },
+               run: () => updater.open?.("manual"),
+               category: "System",
+@@ -1222,7 +1222,7 @@ function App() {
+         name: "docs.open",
+         title: "Open docs",
+         run: () => {
+-          openUrl("https://opencode.ai/docs").catch(() => {})
++          openUrl("https://github.com/Tronko104/embercode").catch(() => {})
+           dialog.clear()
+         },
+         category: "System",
+ diff --git a/packages/tui/src/component/dialog-update.tsx b/packages/tui/src/component/dialog-update.tsx
+index bd4a56ce..0479be76 100644
+--- a/packages/tui/src/component/dialog-update.tsx
++++ b/packages/tui/src/component/dialog-update.tsx
+@@ -85,7 +85,7 @@ export function DialogUpdate(props: {
+         <DialogHeader
+           title={
+             state().type === "installing"
+-              ? "Updating OpenCode"
++              ? "Updating EmberCode"
+               : state().type === "available" || state().type === "failed"
+                 ? "Update available"
+                 : "Update"
+@@ -110,21 +110,21 @@ export function DialogUpdate(props: {
+             </Match>
+             <Match when={current.type === "available"}>
+               <text fg={theme.text.muted}>
+-                An update is available. After installing, you'll be prompted to restart OpenCode.
++                An update is available. After installing, you'll be prompted to restart EmberCode.
+               </text>
+             </Match>
+             <Match when={current.type === "installing"}>
+               <Spinner shimmer={theme.text.base}>
+-                {current.type === "installing" ? `Installing OpenCode ${current.version}…` : ""}
++                {current.type === "installing" ? `Installing EmberCode ${current.version}…` : ""}
+               </Spinner>
+             </Match>
+             <Match when={current.type === "installed"}>
+               <text fg={theme.text.muted} wrapMode="word">
+-                Update successful! Restart closes OpenCode, then run opencode to use the new version.
++                Update successful! Restart closes EmberCode, then run embercode to use the new version.
+               </text>
+             </Match>
+             <Match when={current.type === "current"}>
+-              <text fg={theme.text.muted}>OpenCode is already up to date.</text>
++              <text fg={theme.text.muted}>EmberCode is already up to date.</text>
+             </Match>
+             <Match when={current.type === "unavailable"}>
+               <text fg={theme.text.muted} wrapMode="word">
+diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
+index ddba5555..81646b4e 100644
+--- a/packages/tui/src/routes/home.tsx
++++ b/packages/tui/src/routes/home.tsx
+@@ -167,8 +167,8 @@ function UpdateNotification(props: { width: number }) {
+                 {remote
+                   ? "remote server update available"
+                   : state.type === "installed"
+-                    ? ` restart to use v${state.version}`
+-                    : ` to install v${state.version}`}
++                    ? ` restart to use EmberCode v${state.version}`
++                    : ` per installare EmberCode v${state.version}`}
+               </FadeInText>
+             </box>
+           </Show>
+diff --git a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes/session/index.tsx
+index f4c32d72..355eeb66 100644
+--- a/packages/tui/src/routes/session/index.tsx
++++ b/packages/tui/src/routes/session/index.tsx
+@@ -1334,6 +1334,19 @@ export function Session(props: {
+         ).catch((error) => toast.error(error))
+       },
+     },
++    {
++      title: "Rename session from chat",
++      id: "session.title",
++      group: "Session",
++      slash: { name: "title" },
++      run: () => {
++        if (!messages().some((message) => message.type === "user")) {
++          toast.show({ message: "session is empty: send a message first", variant: "error", duration: 4000 })
++          return
++        }
++        void data.session.title.generate(route.sessionID).catch((error) => toast.error(error))
++      },
++    },
+     {
+       title: "Jump to message",
+       id: "session.timeline",

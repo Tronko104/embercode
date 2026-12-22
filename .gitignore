@@ -5,3 +5,6 @@ bin/wgcf
 
 # bundled runtime (downloaded by scripts/install.sh)
 vendor/
+
+# built TUI fork binary (build with scripts/build-fork.sh)
+fork/bin/

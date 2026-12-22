@@ -60,12 +60,28 @@ install_bun() {
 
 mkdir -p "$DEST" "$BIN"
 echo "-> installing EmberCode into $DEST ..."
-rm -rf "$DEST/lib" "$DEST/scripts" "$DEST/bin" "$DEST/docs"
+rm -rf "$DEST/lib" "$DEST/scripts" "$DEST/bin" "$DEST/docs" "$DEST/fork"
 mkdir -p "$DEST/bin"
 cp -r "$DIR/lib" "$DIR/scripts" "$DIR/docs" "$DIR/VERSION" "$DIR/package.json" "$DIR/README.md" "$DIR/LICENSE" "$DEST/"
+if [ -d "$DIR/fork" ]; then cp -r "$DIR/fork" "$DEST/"; fi
 cp "$DIR/bin/embercode" "$DEST/bin/embercode"
-chmod +x "$DEST/bin/embercode" "$DEST/scripts/install.sh" "$DEST/scripts/uninstall.sh" "$DEST/scripts/install-root-helper.sh" "$DEST/scripts/uninstall-root-helper.sh"
+chmod +x "$DEST/bin/embercode" "$DEST/scripts/install.sh" "$DEST/scripts/uninstall.sh" "$DEST/scripts/install-root-helper.sh" "$DEST/scripts/uninstall-root-helper.sh" "$DEST/scripts/build-fork.sh"
 ln -sf "$DEST/bin/embercode" "$BIN/embercode"
+
+# TUI: official OpenCode v2.6.4 fork built from our patch.
+mkdir -p "$DEST/fork/bin"
+FORK_BIN="$DEST/fork/bin/embercode"
+if [ -n "${EMBERCODE_FORK_BIN:-}" ] && [ -x "$EMBERCODE_FORK_BIN" ]; then
+  echo "-> installo la TUI EmberCode da $EMBERCODE_FORK_BIN ..."
+  cp "$EMBERCODE_FORK_BIN" "$FORK_BIN"
+elif [ -x "$DIR/fork/bin/embercode" ] && [ "${EMBERCODE_REBUILD_TUI:-0}" != "1" ]; then
+  echo "-> installo la TUI EmberCode..."
+  cp "$DIR/fork/bin/embercode" "$FORK_BIN"
+else
+  echo "-> compilo la TUI EmberCode dal sorgente ufficiale OpenCode v2.6.4 (la prima volta scarica circa 2,6 GB e richiede qualche minuto)..."
+  bash "$DIR/scripts/build-fork.sh" "$FORK_BIN"
+fi
+chmod +x "$FORK_BIN" "$DEST/scripts/build-fork.sh"
 install_bun
 echo "Installed: $BIN/embercode"
 echo "Version: $(cat "$DEST/VERSION")"

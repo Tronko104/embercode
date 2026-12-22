@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Build the EmberCode TUI fork: official OpenCode v2.6.4 source + our patch.
+# Usage: scripts/build-fork.sh [output-binary]
+# Environment:
+#   EMBERCODE_OPENCODE_SRC  reuse an existing OpenCode v2.6.4 checkout
+#   EMBERCODE_BUILD_DIR     working folder for downloads (default: temp folder)
+set -euo pipefail
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="${1:-$DIR/fork/bin/embercode}"
+VERSION="$(cat "$DIR/VERSION" 2>/dev/null | tr -d '[:space:]' || echo 0.5.0)"
+OPENCODE_REF="${OPENCODE_FORK_REF:-v2.6.4}"
+BUN_VERSION="${EMBERCODE_BUILD_BUN_VERSION:-1.4.4}"
+PATCH_FILE="$DIR/fork/patches/0001-embercode-fork.patch"
+TMP_ROOT="${EMBERCODE_BUILD_DIR:-$(mktemp -d /tmp/embercode-fork.XXXXXX)}"
+mkdir -p "$TMP_ROOT"
+SRC="${EMBERCODE_OPENCODE_SRC:-$TMP_ROOT/opencode}"
+
+if [ ! -f "$SRC/packages/cli/package.json" ]; then
+  echo "-> scarico il sorgente ufficiale OpenCode $OPENCODE_REF..." >&2
+  rm -rf "$SRC"
+  mkdir -p "$SRC"
+  curl -fsSL "https://github.com/anomalyco/opencode/archive/refs/tags/${OPENCODE_REF}.tar.gz" | tar -xz -C "$SRC" --strip-components=1
+fi
+if ! grep -q 'id: "session.title"' "$SRC/packages/tui/src/routes/session/index.tsx"; then
+  echo "-> applico la patch EmberCode..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$PATCH_FILE")
+fi
+
+ARCH="$(uname -m)"
+case "$ARCH" in
+  x86_64) BUN_ARCH="x64" ;;
+  aarch64|arm64) BUN_ARCH="arm64" ;;
+  *) echo "!! build-fork: architettura $ARCH non supportata dal bun automatico; imposta EMBERCODE_BUILD_BUN." >&2; exit 1 ;;
+esac
+BUN="${EMBERCODE_BUILD_BUN:-$TMP_ROOT/bun-linux-${BUN_ARCH}/bun}"
+if [ ! -x "$BUN" ]; then
+  if [ -n "${EMBERCODE_BUILD_BUN:-}" ] && [ -x "$EMBERCODE_BUILD_BUN" ]; then
+    BUN="$EMBERCODE_BUILD_BUN"
+  else
+    echo "-> scarico bun $BUN_VERSION per il build..." >&2
+    mkdir -p "$TMP_ROOT/bun-dl"
+    curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-${BUN_ARCH}.zip" -o "$TMP_ROOT/bun-dl/bun.zip"
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -q "$TMP_ROOT/bun-dl/bun.zip" -d "$TMP_ROOT"
+    elif command -v bsdtar >/dev/null 2>&1; then
+      bsdtar -xf "$TMP_ROOT/bun-dl/bun.zip" -C "$TMP_ROOT"
+    elif command -v python3 >/dev/null 2>&1; then
+      python3 -m zipfile -e "$TMP_ROOT/bun-dl/bun.zip" "$TMP_ROOT"
+    else
+      echo "!! serve unzip (o bsdtar o python3) per estrarre bun." >&2
+      exit 1
+    fi
+    chmod +x "$BUN"
+  fi
+fi
+"$BUN" --version >/dev/null
+
+export PATH="$(dirname "$BUN"):$PATH"
+if [ ! -d "$SRC/node_modules" ]; then
+  echo "-> installo le dipendenze del sorgente OpenCode (circa 2,6 GB)..." >&2
+  (cd "$SRC" && "$BUN" install --frozen-lockfile >&2)
+fi
+echo "-> compilo la TUI EmberCode (versione $VERSION)..." >&2
+(cd "$SRC/packages/cli" && OPENCODE_CHANNEL=latest OPENCODE_VERSION="$VERSION" "$BUN" run build --single --skip-install --skip-web-ui >&2)
+BIN="$SRC/packages/cli/dist/cli-linux-${BUN_ARCH}/bin/opencode"
+if [ ! -f "$BIN" ]; then
+  BIN="$(find "$SRC/packages/cli/dist" -type f -name opencode | head -1)"
+fi
+if [ -z "$BIN" ] || [ ! -f "$BIN" ]; then
+  echo "!! build-fork: binario non trovato dopo il build." >&2
+  exit 1
+fi
+mkdir -p "$(dirname "$OUT")"
+cp "$BIN" "$OUT"
+chmod +x "$OUT"
+echo "-> TUI EmberCode installata in $OUT" >&2
