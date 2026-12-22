@@ -195,7 +195,10 @@ test("forkConfig builds an EmberCode provider pointing at the local proxy", () =
   assert.equal(provider.name, "EmberCode")
   assert.equal(provider.settings.baseURL, "http://127.0.0.1:12345/v1")
   assert.equal(config.model, "embercode/deepseek-v4.1-flash-free")
-  assert.equal(provider.models["deepseek-v4.1-flash-free"].capabilities.tools.supported, true)
+  assert.equal(provider.models["deepseek-v4.1-flash-free"].capabilities.tools, true)
+  assert.deepEqual(provider.models["deepseek-v4.1-flash-free"].capabilities.input, ["text"])
+  assert.deepEqual(provider.models["deepseek-v4.1-flash-free"].capabilities.output, ["text"])
+  assert.equal(typeof provider.models["deepseek-v4.1-flash-free"].capabilities.reasoning.supported, "boolean")
   assert.equal(provider.models["big-pickle"].name, "Big Pickle")
 })
 
