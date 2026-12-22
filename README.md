@@ -4,7 +4,7 @@ EmberCode is a terminal coding agent for Linux. You run `embercode` in a project
 
 Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP, with a public VPN Gate server over OpenVPN as the fallback exit when WARP hands out addresses the free gateway already limits. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnels and the helper processes are destroyed by the kernel.
 
-Current version: 0.4.1. Terminal only (CLI + full-screen TUI), built for Arch Linux.
+Current version: 0.4.2. Terminal only (CLI + full-screen TUI), built for Arch Linux.
 
 ## What it does
 
@@ -75,7 +75,7 @@ embercode doctor --net        # full test: IP inside vs outside, gateway reachab
 
 ### TUI commands
 
-The TUI follows the official OpenCode layout: home screen with the logo, transcript, composer, right sidebar, themes and dialogs.
+The TUI is a faithful clone of the official OpenCode 2.6.4 layout: full black background, monochrome palette (blue on the active agent, orange on the effort), no sidebar. Home screen with the block wordmark; tab bar at the top when more than one session is open; dark composer with a blue left border, placeholder and `Build · model · high` line; shortcuts (`shift+tab agents  ctrl+p commands`) under the composer; version at the bottom right. Session view: clean transcript with a blue bar on user messages, reasoning in grey, compact tool rows and the same composer at the bottom. `ctrl+p` opens the command palette; `shift+tab` switches agent. The guard status (IP, exit) is one muted line in the bottom-left corner; rotation and auto JB stay in `/status` and in the transcript notices.
 
 | Command | What it does |
 | --- | --- |
@@ -84,7 +84,7 @@ The TUI follows the official OpenCode layout: home screen with the logo, transcr
 | `/model <id>` | switch model |
 | `/sessions` | switch session |
 | `/new` | new session |
-| `/themes` | change theme (live preview) |
+| `/themes` | change theme (live preview; default `opencode` is the faithful black palette) |
 | `/theme <name>` | change theme |
 | `/hop` | change IP by rotating WARP |
 | `/autojb on\|off` | enable or disable the extra prompt |
@@ -92,7 +92,7 @@ The TUI follows the official OpenCode layout: home screen with the logo, transcr
 | `/clear` | clear the conversation |
 | `/exit` (`/quit`) | exit |
 
-Keys: Enter sends, Ctrl+J new line, PgUp/PgDn scroll, Esc interrupts the turn, Ctrl+C interrupts (or clears the line, or exits), Ctrl+D exits. Leader `Ctrl+X`: `n` new session, `l` sessions, `m` models, `t` themes, `b` toggle sidebar, `s` status, `q` exit. For `bash` commands the agent asks for permission: `y` once, `a` always in this session, `n` no. In `embercode run` there is no prompt: bash is denied unless `autoApprove` is set to `true` in the config. File tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `grep`) are confined to the working folder: paths outside it, `..` and symlinks that point outside (including dangling symlinks) are rejected.
+Keys: Enter sends, Ctrl+J new line, Shift+Tab switches agent (Build/Plan), Ctrl+P opens the command palette, Tab completes a slash command, PgUp/PgDn scroll, Esc interrupts the turn or closes a dialog, Ctrl+C interrupts (or clears the line, or exits), Ctrl+D exits. Leader `Ctrl+X`: `n` new session, `l` sessions, `m` models, `t` themes, `s` status, `q` exit. For `bash` commands the agent asks for permission: `y` once, `a` always in this session, `n` no. In `embercode run` there is no prompt: bash is denied unless `autoApprove` is set to `true` in the config. File tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `grep`) are confined to the working folder: paths outside it, `..` and symlinks that point outside (including dangling symlinks) are rejected.
 
 ## Configuration
 
@@ -101,7 +101,7 @@ Keys: Enter sends, Ctrl+J new line, PgUp/PgDn scroll, Esc interrupts the turn, C
 ```json
 {
   "model": "deepseek-v4.1-flash-free",
-  "theme": "opencode",        // TUI theme (opencode, opencode-classic, catppuccin, dracula, gruvbox, nord, tokyonight, one-dark, solarized, monokai, matrix)
+  "theme": "opencode",        // TUI theme; default "opencode" is the faithful black OpenCode palette (extras: opencode-classic, catppuccin, dracula, gruvbox, nord, tokyonight, one-dark, solarized, monokai, matrix)
   "maxSteps": 40,
   "autoApprove": false,          // true allows bash without asking (also in `run`)
   "rotateOnLimit": true,

@@ -66,27 +66,48 @@ A fresh network namespace has only `lo`. A WireGuard tunnel created inside it wo
 
 ## TUI and system prompt
 
-The TUI (`lib/tui.mjs`) is a clone of the official OpenCode 2.6.x TUI
-(`packages/tui` in `anomalyco/opencode`, formerly `sst/opencode`):
+The TUI (`lib/tui.mjs`) is a faithful clone of the official OpenCode 2.6.4
+TUI (`packages/tui` in `anomalyco/opencode`, formerly `sst/opencode`),
+checked against the official binary at 120x32:
 
-- Home screen with the two-tone block wordmark (dim left half, bright bold
-  right half; `EmberCode` branding), the rounded composer and a footer line.
-- Session view: transcript on the left (user bar `▌`, markdown answers,
-  reasoning, compact tool rows with spinner/ok/error marks) and a fixed
-  42-column sidebar on the right (session, workspace/branch, context tokens,
-  guard, model, shortcuts, version). `ctrl+x b` toggles the sidebar on wide
-  terminals (width >= 90).
-- Composer with the OpenCode bottom info line `build · model · %` and a
-  permission box above it for `bash`.
-- Themes (`lib/themes.mjs`), default `opencode`; `/themes` opens a live
-  preview picker and saves `theme` to the config.
-- Slash commands `/help`, `/models`, `/model`, `/sessions`, `/new`, `/themes`,
-  `/theme`, `/status`, `/clear`, `/hop`, `/autojb`, `/exit` with a dialog for
-  models, themes, sessions and help; Tab completes slash commands.
-- Keybinds: `ctrl+x` leader (`n l m t b s q`), `esc`, `enter`, `ctrl+j`,
-  `ctrl+c`, `ctrl+d`, `pgup`/`pgdn`.
-- The EmberCode guard lines (IP, WARP/VPN Gate exit, rotation, auto JB) use
-  the same theme colours in the sidebar and footer.
+- Full black background (`#080808`) with a monochrome palette: white/grey
+  text, blue `#8787ff` for the active agent and the composer border, orange
+  `#f5a742` for the effort. No sidebar and no panels.
+- Home screen: the official OpenCode block wordmark (`logo.ts`, 19+1+19
+  columns, left half muted grey, right half white bold, `_ ^ ~ ,` painted as
+  shadow cells with 25% tint), centred; composer below it: width
+  `min(75, cols-4)` centred, interior `#1c1c1c`, left border `┃` blue,
+  bottom-left `╹` and `▀` in the panel colour, placeholder
+  `Ask anything… "Fix a TODO in the codebase"`, metadata line
+  `Build · model · high`; under the box `~` on the left and
+  `shift+tab agents  ctrl+p commands` right-aligned to the box edge; version
+  at the bottom right on row `rows-2`.
+- Tab bar at the top when more than one session exists: active tab on a
+  slightly lighter background (`+ New session` on an empty active session),
+  inactive tabs grey.
+- Session view: transcript on the black background with padding 2 (max 110
+  columns, centred on wide terminals), blue `┃` bar and white text on user
+  messages, plain markdown answers, reasoning in grey with a faint left bar,
+  compact tool rows (spinner running, `●` ok, `✗` error) with one result
+  line, muted `·` notices, error `✗` lines; the same composer and shortcut
+  row at the bottom. Permission prompts use the composer panel (`[y] once
+  [a] always [n] no`).
+- Guard lines (IP, exit) are one muted line in the bottom-left corner
+  (`● WARP <ip>` or `○ guard off`); rotation and auto JB details are in
+  `/status` and appear as transcript notices. The only EmberCode name in the
+  UI is the terminal title (`EmberCode`) and the small version label
+  (`embercode 0.4.2`).
+- Command palette on `ctrl+p`: centred `Search commands` header with `esc`,
+  grouped entries (`Suggested`, `Guard`, `System`), selected row with the
+  blue `┃` bar, type-to-filter. `shift+tab` cycles Build/Plan. `/` opens the
+  inline autocomplete strip above the composer; Tab completes.
+- Dialogs (`lib/themes.mjs`, default `opencode` black palette): `/help`,
+  `/models`, `/model`, `/sessions`, `/new`, `/themes`, `/theme`, `/status`,
+  `/clear`, `/hop`, `/autojb`, `/exit` (`/quit`, `/q`), all with the same
+  header + `esc` style.
+- Keybinds: `ctrl+p` palette, `shift+tab` agent, `ctrl+x` leader
+  (`n l m t s q`), `esc`, `enter`, `ctrl+j`, `ctrl+c`, `ctrl+d`,
+  `pgup`/`pgdn`, input history with up/down.
 
 The system prompt is the official OpenCode v2 prompt: the base text from
 `packages/core/src/session/runner/prompt/system.txt` with the tool guidance
