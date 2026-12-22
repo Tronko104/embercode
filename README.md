@@ -4,7 +4,7 @@ EmberCode is a terminal coding agent for Linux. You run `embercode` in a project
 
 Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP, with a public VPN Gate server over OpenVPN as the fallback exit when WARP hands out addresses the free gateway already limits. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnels and the helper processes are destroyed by the kernel.
 
-Current version: 0.4.2. Terminal only (CLI + full-screen TUI), built for Arch Linux.
+Current version: 0.4.3. Terminal only (CLI + full-screen TUI), built for Arch Linux.
 
 ## What it does
 
@@ -77,6 +77,8 @@ embercode doctor --net        # full test: IP inside vs outside, gateway reachab
 
 The TUI is a faithful clone of the official OpenCode 2.6.4 layout: full black background, monochrome palette (blue on the active agent, orange on the effort), no sidebar. Home screen with the block wordmark; tab bar at the top when more than one session is open; dark composer with a blue left border, placeholder and `Build · model · high` line; shortcuts (`shift+tab agents  ctrl+p commands`) under the composer; version at the bottom right. Session view: clean transcript with a blue bar on user messages, reasoning in grey, compact tool rows and the same composer at the bottom. `ctrl+p` opens the command palette; `shift+tab` switches agent. The guard status (IP, exit) is one muted line in the bottom-left corner; rotation and auto JB stay in `/status` and in the transcript notices.
 
+At startup the TUI checks `VERSION` on GitHub once (no background auto-update, no auto-install). If a newer EmberCode version exists, the home screen shows `/update per installare EmberCode vX`.
+
 | Command | What it does |
 | --- | --- |
 | `/help` | show help and keybinds |
@@ -84,10 +86,12 @@ The TUI is a faithful clone of the official OpenCode 2.6.4 layout: full black ba
 | `/model <id>` | switch model |
 | `/sessions` | switch session |
 | `/new` | new session |
+| `/title` | rename the current session from its conversation (empty sessions are not sent to the model) |
 | `/themes` | change theme (live preview; default `opencode` is the faithful black palette) |
 | `/theme <name>` | change theme |
 | `/hop` | change IP by rotating WARP |
 | `/autojb on\|off` | enable or disable the extra prompt |
+| `/update` | install the latest EmberCode from `main` (user files, plus the root helper only if its files changed), then restart |
 | `/status` | session, guard and model status |
 | `/clear` | clear the conversation |
 | `/exit` (`/quit`) | exit |

@@ -35,6 +35,8 @@ lib/tool-run.mjs           bash tool, tool dispatch and descriptions
 lib/paths.mjs              confined path resolver for the file tools
 lib/tui.mjs                terminal interface: clone of the official OpenCode 2.6.4 TUI
 lib/themes.mjs             OpenCode theme palettes and truecolor helpers
+lib/title.mjs              /title: build the title request and clean the model answer
+lib/updater.mjs            /update and the startup version check (EmberCode only, never OpenCode)
 scripts/install.sh         installation into ~/.local
 scripts/install-root-helper.sh  (sudo) root-owned copy of the helper in /usr/local/libexec/embercode
 bin/wgcf                   downloaded on first run (not in the archive)
@@ -108,6 +110,25 @@ checked against the official binary at 120x32:
 - Keybinds: `ctrl+p` palette, `shift+tab` agent, `ctrl+x` leader
   (`n l m t s q`), `esc`, `enter`, `ctrl+j`, `ctrl+c`, `ctrl+d`,
   `pgup`/`pgdn`, input history with up/down.
+- `/title` (`lib/title.mjs`): takes the current session messages, appends a
+  short title instruction, asks the model on a separate `Agent` (same env
+  block and rotation, no tool callbacks) and sets the cleaned answer as the
+  session title, visible in the tab bar and in the sessions dialog. The
+  request is not added to the conversation; an empty session shows a notice
+  and makes no model call.
+- `/update` and the startup check (`lib/updater.mjs`): `enter()` calls
+  `checkForUpdate` once (8 s timeout, failures are silent, no background
+  auto-update). A newer `VERSION` on `Tronko104/embercode` `main` adds the
+  muted home-screen hint `/update per installare EmberCode vX`. `/update`
+  suspends the TUI (restores the terminal so sudo can prompt), downloads
+  `main.tar.gz` from the EmberCode repo, extracts it into a temp folder, runs
+  `scripts/install.sh`, compares the helper `FILES` from
+  `scripts/install-root-helper.sh` with `/usr/local/libexec/embercode` with
+  SHA-256 (runs `sudo .../install-root-helper.sh` only when a helper module
+  changed or is missing), checks the installed `VERSION`, cleans the temp
+  folder and reports `restart embercode`. A network or download error shows
+  `update failed: ...` before anything is modified. The updater only uses
+  EmberCode URLs and never installs OpenCode.
 
 The system prompt is the official OpenCode v2 prompt: the base text from
 `packages/core/src/session/runner/prompt/system.txt` with the tool guidance
@@ -137,7 +158,7 @@ twice. The guard, provider and tool layers are unchanged.
 
 ## Tests
 
-- `npm test` (Node test runner, `test/*.test.mjs`): TUI render smoke test and theme list, official OpenCode system prompt and env block, file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
+- `npm test` (Node test runner, `test/*.test.mjs`): TUI render smoke test and theme list, /title and /update tests (`test/tui-title-update.test.mjs`, `test/updater.test.mjs` with a local tarball server and injected commands), official OpenCode system prompt and env block, file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
 - CI `.github/workflows/ci.yml` runs syntax checks and the tests on Node 20 and 22 on every push and pull request.
 - `embercode doctor --net`: real tunnel test (only on a machine with `ip`, `wg`, `sudo`). CI does not cover a full namespace + WireGuard run.
 
