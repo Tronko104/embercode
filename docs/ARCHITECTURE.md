@@ -96,7 +96,14 @@ is the only delta on upstream:
   fails with a clear message; the old helper stays installed. Network /
   download errors leave the system unchanged. It never installs OpenCode.
 - Guard status in the home footer and in the prompt footer: `● WARP <ip>` when `EMBERCODE_IN_GUARD=1` (`EMBERCODE_EGRESS_IP` is the current egress IP) or `○ guard off` without the guard.
-- Branding: EmberCode window title and update dialog texts.
+- Branding: EmberCode window title, update dialog texts and the home
+  wordmark. `packages/tui/src/logo.ts` replaces the OpenCode block wordmark
+  with `embercode`: left `ember` (grey, 25 columns) and right `code` (white,
+  19 columns), same four-row block style and shadow glyphs, 45 columns in
+  total. `component/logo.tsx` computes the width, uses the stacked fallback
+  below 49 columns (25 + 1 gap + 19 + 4 padding) and plain bold `embercode`
+  below 22 columns. The epilogue wordmark in `util/presentation.ts` uses the
+  same `logo` object, so it also shows `embercode` after exit.
 
 `lib/cli.mjs` starts the fork only after the guard is up. Inside the
 namespace it starts `lib/gateway-proxy.mjs` on `127.0.0.1` with the model list

@@ -1,3 +1,22 @@
+## 0.5.5 - 2026-12-22
+
+EmberCode home wordmark and `/update` test release from 0.5.4.
+
+- TUI home wordmark: the official OpenCode block logo is replaced by
+  `embercode` in the same four-row pixel/block style and two-tone palette.
+  Left half `ember` is grey, right half `code` is white; the block glyphs use
+  the same `_`, `^`, `~`, `,` shadow cells. The new wordmark is 45 columns
+  wide (25 + 1 gap + 19); `component/logo.tsx` computes the width, stacks the
+  two halves below 49 columns and shows plain bold `embercode` below 22
+  columns, so the home layout stays centred and intact. The epilogue wordmark
+  printed after exit uses the same `logo` object and shows `embercode` too.
+  Everything else in the TUI is unchanged: `/title`, `/update`, the guard
+  status line and all other texts, keys, dialogs and behaviour stay as before.
+- Fork patch regenerated; tests check the new wordmark rows and fallbacks.
+- Version 0.5.5; release binary rebuilt, `fork/SHA256SUMS` updated. Use
+  `/update` from 0.5.4 on Arch to install it (askpass prompt on the normal
+  terminal, then restart).
+
 ## 0.5.4 - 2026-12-22
 
 Fix `/update` on Arch when the root helper must be updated: `sudo` failed with

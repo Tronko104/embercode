@@ -309,6 +309,39 @@ index bd4a56ce..0479be76 100644
              </Match>
              <Match when={current.type === "unavailable"}>
                <text fg={theme.text.muted} wrapMode="word">
+diff --git a/packages/tui/src/component/logo.tsx b/packages/tui/src/component/logo.tsx
+index db9df11f..f3195ec7 100644
+--- a/packages/tui/src/component/logo.tsx
++++ b/packages/tui/src/component/logo.tsx
+@@ -3,7 +3,12 @@ import { For, type JSX } from "solid-js"
+ import { useTerminalDimensions } from "../util/terminal-dimensions"
+ import { useTheme } from "../context/theme"
+ import { tint } from "../theme/color"
+-import { go, logo } from "../logo"
++import { logo } from "../logo"
++
++const totalWidth =
++  Math.max(...logo.left.map((line) => Array.from(line).length)) +
++  1 +
++  Math.max(...logo.right.map((line) => Array.from(line).length))
+ 
+ export function Logo() {
+   const theme = useTheme()
+@@ -52,10 +57,10 @@ export function Logo() {
+   return (
+     <box>
+       {dimensions().height < 12 ? null : dimensions().width < 22 ? (
+-        <For each={go.right.slice(1)}>
+-          {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, true)}</box>}
+-        </For>
+-      ) : dimensions().width < 44 ? (
++        <text fg={theme.text.base} attributes={TextAttributes.BOLD} selectable={false}>
++          embercode
++        </text>
++      ) : dimensions().width < totalWidth + 4 ? (
+         <>
+           <For each={logo.left.slice(1)}>
+             {(line) => <box flexDirection="row">{renderLine(line, theme.text.muted, false)}</box>}
 diff --git a/packages/tui/src/context/update-notification.tsx b/packages/tui/src/context/update-notification.tsx
 index 0b5f942d..fc8dc92e 100644
 --- a/packages/tui/src/context/update-notification.tsx
@@ -406,6 +439,22 @@ index d03625d2..c02798e8 100644
        usage ? formatContextUsage(usage.tokens, usage.percent) : undefined,
        totalCost > 0 ? money.format(totalCost) : undefined,
      ].filter((item): item is string => Boolean(item))
+diff --git a/packages/tui/src/logo.ts b/packages/tui/src/logo.ts
+index 8c570fb9..06565a64 100644
+--- a/packages/tui/src/logo.ts
++++ b/packages/tui/src/logo.ts
+@@ -1,5 +1,10 @@
+ export const logo = {
+-  left: ["                   ", "█▀▀█ █▀▀█ █▀▀█ █▀▀▄", "█__█ █__█ █^^^ █__█", "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀~~▀"],
++  left: [
++    "           ▄             ",
++    "█▀▀█ █▀█▀█ █▀▀█ █▀▀█ █▀▀█",
++    "█^^^ █_█_█ █__█ █^^^ █__ ",
++    "▀▀▀▀ ▀▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀ ",
++  ],
+   right: ["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█", "█___ █__█ █__█ █^^^", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"],
+ }
+ 
 diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
 index ddba5555..81646b4e 100644
 --- a/packages/tui/src/routes/home.tsx

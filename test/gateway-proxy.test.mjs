@@ -380,3 +380,22 @@ test("the fork patch carries /title, /update and the EmberCode VERSION check", (
   assert.ok(patch.includes("/dev/tty"), "askpass must read the password from /dev/tty")
   assert.ok(patch.includes("detached: false"), "updater child must keep the controlling terminal")
 })
+
+test("the fork patch carries the two-tone embercode block wordmark", () => {
+  const patch = fs.readFileSync(path.join(process.cwd(), "fork/patches/0001-embercode-fork.patch"), "utf8")
+  const added = patch
+    .split("\n")
+    .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+    .join("\n")
+  assert.ok(added.includes("█▀▀█ █▀█▀█ █▀▀█ █▀▀█ █▀▀█"), "left half must spell ember")
+  assert.ok(patch.includes("█▀▀▀ █▀▀█ █▀▀█ █▀▀█"), "right half must spell code")
+  assert.ok(added.includes("embercode"), "narrow fallback must show the EmberCode name")
+  assert.ok(added.includes("dimensions().width < totalWidth + 4"), "wordmark must stack on narrow terminals")
+  assert.ok(patch.includes("packages/tui/src/logo.ts"), "logo source must be patched")
+  assert.ok(patch.includes("packages/tui/src/component/logo.tsx"), "logo component must be patched")
+  const removed = patch
+    .split("\n")
+    .filter((line) => line.startsWith("-") && !line.startsWith("---"))
+    .join("\n")
+  assert.ok(removed.includes("█▀▀█ █▀▀█ █▀▀█ █▀▀▄"), "the old OpenCode wordmark must be removed")
+})
