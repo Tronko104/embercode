@@ -26,14 +26,17 @@ lib/warp.mjs               wgcf (WARP registration), profile, IP measurement and
 lib/vpngate.mjs            VPN Gate public server list, OpenVPN config cleaning, server picker
 lib/wgcf.mjs               pinned wgcf version and SHA-256 checksums
 lib/guard-ctx.mjs          CLI side: talks to the root helper for /hop and automatic rotations
-lib/cli.mjs                commands: TUI, run, models, hop, --guard-self-test
+lib/cli.mjs                commands: fork TUI launcher, run, models, hop, --guard-self-test
 lib/agent.mjs              agent loop, tool calls, rotation/fallback
 lib/provider.mjs           OpenAI-compatible client: SSE streaming, tool calls, errors
 lib/tools.mjs              read_file, write_file, edit_file, list_dir, grep
 lib/tool-defs.mjs          tool schema definitions
 lib/tool-run.mjs           bash tool, tool dispatch and descriptions
 lib/paths.mjs              confined path resolver for the file tools
-lib/tui.mjs                terminal interface: clone of the official OpenCode 2.6.4 TUI
+fork/patches/0001-embercode-fork.patch  EmberCode patch on official OpenCode v2.6.4 TUI
+scripts/build-fork.sh      builds the fork binary from official OpenCode v2.6.4 + patch
+lib/gateway-proxy.mjs      local OpenAI-compatible proxy for the fork: headers, env, identity, retries, rotation
+lib/tui.mjs                legacy Node TUI clone (kept for the old tests, not started anymore)
 lib/themes.mjs             OpenCode theme palettes and truecolor helpers
 lib/title.mjs              /title: build the title request and clean the model answer
 lib/updater.mjs            /update and the startup version check (EmberCode only, never OpenCode)
@@ -68,67 +71,37 @@ A fresh network namespace has only `lo`. A WireGuard tunnel created inside it wo
 
 ## TUI and system prompt
 
-The TUI (`lib/tui.mjs`) is a faithful clone of the official OpenCode 2.6.4
-TUI (`packages/tui` in `anomalyco/opencode`, formerly `sst/opencode`),
-checked against the official binary at 120x32:
+The TUI is the official OpenCode v2.6.4 TUI (`packages/tui` and the CLI/server
+packages in `anomalyco/opencode`, tag v2.6.4; TypeScript/Solid on OpenTUI),
+compiled from source to one binary. `fork/patches/0001-embercode-fork.patch`
+is the only delta on upstream:
 
-- Full black background (`#080808`) with a monochrome palette: white/grey
-  text, blue `#8787ff` for the active agent and the composer border, orange
-  `#f5a742` for the effort. No sidebar and no panels.
-- Home screen: the official OpenCode block wordmark (`logo.ts`, 19+1+19
-  columns, left half muted grey, right half white bold, `_ ^ ~ ,` painted as
-  shadow cells with 25% tint), centred; composer below it: width
-  `min(75, cols-4)` centred, interior `#1c1c1c`, left border `┃` blue,
-  bottom-left `╹` and `▀` in the panel colour, placeholder
-  `Ask anything… "Fix a TODO in the codebase"`, metadata line
-  `Build · model · high`; under the box `~` on the left and
-  `shift+tab agents  ctrl+p commands` right-aligned to the box edge; version
-  at the bottom right on row `rows-2`.
-- Tab bar at the top when more than one session exists: active tab on a
-  slightly lighter background (`+ New session` on an empty active session),
-  inactive tabs grey.
-- Session view: transcript on the black background with padding 2 (max 110
-  columns, centred on wide terminals), blue `┃` bar and white text on user
-  messages, plain markdown answers, reasoning in grey with a faint left bar,
-  compact tool rows (spinner running, `●` ok, `✗` error) with one result
-  line, muted `·` notices, error `✗` lines; the same composer and shortcut
-  row at the bottom. Permission prompts use the composer panel (`[y] once
-  [a] always [n] no`).
-- Guard lines (IP, exit) are one muted line in the bottom-left corner
-  (`● WARP <ip>` or `○ guard off`); rotation and auto JB details are in
-  `/status` and appear as transcript notices. The only EmberCode name in the
-  UI is the terminal title (`EmberCode`) and the small version label
-  (`embercode 0.4.2`).
-- Command palette on `ctrl+p`: centred `Search commands` header with `esc`,
-  grouped entries (`Suggested`, `Guard`, `System`), selected row with the
-  blue `┃` bar, type-to-filter. `shift+tab` cycles Build/Plan. `/` opens the
-  inline autocomplete strip above the composer; Tab completes.
-- Dialogs (`lib/themes.mjs`, default `opencode` black palette): `/help`,
-  `/models`, `/model`, `/sessions`, `/new`, `/themes`, `/theme`, `/status`,
-  `/clear`, `/hop`, `/autojb`, `/exit` (`/quit`, `/q`), all with the same
-  header + `esc` style.
-- Keybinds: `ctrl+p` palette, `shift+tab` agent, `ctrl+x` leader
-  (`n l m t s q`), `esc`, `enter`, `ctrl+j`, `ctrl+c`, `ctrl+d`,
-  `pgup`/`pgdn`, input history with up/down.
-- `/title` (`lib/title.mjs`): takes the current session messages, appends a
-  short title instruction, asks the model on a separate `Agent` (same env
-  block and rotation, no tool callbacks) and sets the cleaned answer as the
-  session title, visible in the tab bar and in the sessions dialog. The
-  request is not added to the conversation; an empty session shows a notice
-  and makes no model call.
-- `/update` and the startup check (`lib/updater.mjs`): `enter()` calls
-  `checkForUpdate` once (8 s timeout, failures are silent, no background
-  auto-update). A newer `VERSION` on `Tronko104/embercode` `main` adds the
-  muted home-screen hint `/update per installare EmberCode vX`. `/update`
-  suspends the TUI (restores the terminal so sudo can prompt), downloads
-  `main.tar.gz` from the EmberCode repo, extracts it into a temp folder, runs
-  `scripts/install.sh`, compares the helper `FILES` from
-  `scripts/install-root-helper.sh` with `/usr/local/libexec/embercode` with
-  SHA-256 (runs `sudo .../install-root-helper.sh` only when a helper module
-  changed or is missing), checks the installed `VERSION`, cleans the temp
-  folder and reports `restart embercode`. A network or download error shows
-  `update failed: ...` before anything is modified. The updater only uses
-  EmberCode URLs and never installs OpenCode.
+- `/title` (`session.title`): regenerates the session title from the current
+  conversation with the official title generator. On an empty session it
+  shows `session is empty: send a message first` and calls no model.
+- `/update`: the CLI updater checks
+  `https://raw.githubusercontent.com/Tronko104/embercode/main/VERSION`
+  once at startup and only when the remote version is newer shows
+  `/update per installare EmberCode vX` in the home screen. Applying `/update`
+  downloads `main.tar.gz` from `Tronko104/embercode`, extracts it in a temp
+  folder, runs `scripts/install.sh`, and runs
+  `sudo .../install-root-helper.sh` only when a helper `FILES` entry differs
+  from `/usr/local/libexec/embercode`. Network/download errors leave the
+  system unchanged. It never installs OpenCode.
+- Branding: EmberCode window title and update dialog texts.
+
+`lib/cli.mjs` starts the fork only after the guard is up. Inside the
+namespace it starts `lib/gateway-proxy.mjs` on `127.0.0.1` with the model list
+from the EmberCode cache/bundled free models, then runs
+`fork/bin/embercode <dir> --standalone` with `OPENCODE_CONFIG_CONTENT`
+describing one `embercode` provider (`@opencode/ai/providers/openai-compatible`)
+whose `settings.baseURL` is the local proxy and isolated XDG data folders
+under `~/.embercode/tui`. The proxy rewrites the system message to keep the
+EmberCode `<env>` block and optional Auto JB, forwards `/v1/chat/completions`
+through `streamChatCompletion` (or the fallback provider) with the official
+gateway headers, per-request identity, quick retry on 429 and WARP -> VPN Gate
+rotation over the existing guard control socket, and streams OpenAI SSE back
+to the fork. `/v1/models` returns the EmberCode free list.
 
 The system prompt is the official OpenCode v2 prompt: the base text from
 `packages/core/src/session/runner/prompt/system.txt` with the tool guidance
@@ -158,7 +131,7 @@ twice. The guard, provider and tool layers are unchanged.
 
 ## Tests
 
-- `npm test` (Node test runner, `test/*.test.mjs`): TUI render smoke test and theme list, /title and /update tests (`test/tui-title-update.test.mjs`, `test/updater.test.mjs` with a local tarball server and injected commands), official OpenCode system prompt and env block, file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
+- `npm test` (Node test runner, `test/*.test.mjs`): gateway proxy (env/Auto JB, quick retry, SSE, tool calls, fork config), fork patch checks, legacy TUI render tests, /title and /update tests (`test/tui-title-update.test.mjs`, `test/updater.test.mjs` with a local tarball server and injected commands), official OpenCode system prompt and env block, file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
 - CI `.github/workflows/ci.yml` runs syntax checks and the tests on Node 20 and 22 on every push and pull request.
 - `embercode doctor --net`: real tunnel test (only on a machine with `ip`, `wg`, `sudo`). CI does not cover a full namespace + WireGuard run.
 

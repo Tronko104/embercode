@@ -4,7 +4,7 @@ EmberCode is a terminal coding agent for Linux. You run `embercode` in a project
 
 Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP, with a public VPN Gate server over OpenVPN as the fallback exit when WARP hands out addresses the free gateway already limits. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnels and the helper processes are destroyed by the kernel.
 
-Current version: 0.4.3. Terminal only (CLI + full-screen TUI), built for Arch Linux.
+Current version: 0.5.0. Terminal only (CLI + full-screen TUI that is a fork of the official OpenCode v2.6.4 TUI), built for Arch Linux.
 
 ## What it does
 
@@ -43,7 +43,7 @@ Paste this in a terminal:
 curl -fsSL https://raw.githubusercontent.com/Tronko104/embercode/main/scripts/install-online.sh | bash
 ```
 
-It installs the system packages with `pacman`, downloads the latest code, installs EmberCode and the root helper, and adds `~/.local/bin` to your PATH if needed. It asks for your sudo password twice: once for `pacman`, once for the helper. While you type it nothing appears on screen.
+It installs the system packages with `pacman`, downloads the latest code, installs EmberCode (building the TUI fork from the official OpenCode v2.6.4 source on the first install, or using `EMBERCODE_FORK_BIN`), installs the root helper, and adds `~/.local/bin` to your PATH if needed. It asks for your sudo password twice: once for `pacman`, once for the helper.
 
 ### From a checkout or source archive
 
@@ -52,6 +52,8 @@ It installs the system packages with `pacman`, downloads the latest code, instal
 ```
 
 The script copies everything into `~/.local/share/embercode` and creates the symlink `~/.local/bin/embercode` (no sudo).
+
+The TUI is the official OpenCode v2.6.4 source (`anomalyco/opencode` tag v2.6.4) with the EmberCode patch (`fork/patches/0001-embercode-fork.patch`). `scripts/install.sh` installs the binary into `~/.local/share/embercode/fork/bin/embercode`; if a built binary is not available (for example on a fresh checkout), it runs `scripts/build-fork.sh`: it downloads the upstream source and Bun 1.4.4, installs about 2.6 GB of build dependencies and compiles one binary with version 0.5.0. Set `EMBERCODE_FORK_BIN=/path/to/binary` to install a binary you already built.
 
 Then install the privileged guard helper once. It goes into `/usr/local/libexec/embercode`, owned by root and read-only:
 
@@ -73,30 +75,20 @@ embercode doctor              # check dependencies, config and permissions
 embercode doctor --net        # full test: IP inside vs outside, gateway reachability
 ```
 
-### TUI commands
+### TUI
 
-The TUI is a faithful clone of the official OpenCode 2.6.4 layout: full black background, monochrome palette (blue on the active agent, orange on the effort), no sidebar. Home screen with the block wordmark; tab bar at the top when more than one session is open; dark composer with a blue left border, placeholder and `Build · model · high` line; shortcuts (`shift+tab agents  ctrl+p commands`) under the composer; version at the bottom right. Session view: clean transcript with a blue bar on user messages, reasoning in grey, compact tool rows and the same composer at the bottom. `ctrl+p` opens the command palette; `shift+tab` switches agent. The guard status (IP, exit) is one muted line in the bottom-left corner; rotation and auto JB stay in `/status` and in the transcript notices.
+EmberCode uses a fork of the official OpenCode v2.6.4 TUI (TypeScript/Solid on OpenTUI) compiled to one binary. All UI behaviour, keys, menus, autocomplete, tabs, themes, dialogs and commands come from the upstream source; the EmberCode patch only adds `/title` and `/update` and the EmberCode name. Everything else is official OpenCode: black minimal layout, wordmark, blue composer border, `Build · model · effort` line, `ctrl+p` command palette, `ctrl+x` leader keys (`n` new session, `l` sessions, `m` models, `t` themes, `s` status, `q` exit), `/` slash completion, official `/help`, `/exit` and all other commands.
 
-At startup the TUI checks `VERSION` on GitHub once (no background auto-update, no auto-install). If a newer EmberCode version exists, the home screen shows `/update per installare EmberCode vX`.
+Under the fork, `embercode` starts a local OpenAI-compatible gateway proxy in the guard namespace and runs the fork binary against it. The proxy sends each request to the EmberCode free gateway with the official headers, our `<env>` block, Auto JB when enabled, per-request identity, quick retry and WARP -> VPN Gate rotation. The guard status is shown by `embercode doctor` and `/status` (View status in the TUI).
 
-| Command | What it does |
-| --- | --- |
-| `/help` | show help and keybinds |
-| `/models` | switch model (picker) |
-| `/model <id>` | switch model |
-| `/sessions` | switch session |
-| `/new` | new session |
-| `/title` | rename the current session from its conversation (empty sessions are not sent to the model) |
-| `/themes` | change theme (live preview; default `opencode` is the faithful black palette) |
-| `/theme <name>` | change theme |
-| `/hop` | change IP by rotating WARP |
-| `/autojb on\|off` | enable or disable the extra prompt |
-| `/update` | install the latest EmberCode from `main` (user files, plus the root helper only if its files changed), then restart |
-| `/status` | session, guard and model status |
-| `/clear` | clear the conversation |
-| `/exit` (`/quit`) | exit |
+At startup the TUI checks `VERSION` on GitHub once (no background auto-update, no auto-install). If a newer EmberCode version exists, the home screen shows `/update per installare EmberCode vX`. `/update` installs EmberCode from `main.tar.gz` by running `scripts/install.sh`, and re-runs the root helper with `sudo` only if its `FILES` changed. It never installs OpenCode.
 
-Keys: Enter sends, Ctrl+J new line, Shift+Tab switches agent (Build/Plan), Ctrl+P opens the command palette, Tab completes a slash command, PgUp/PgDn scroll, Esc interrupts the turn or closes a dialog, Ctrl+C interrupts (or clears the line, or exits), Ctrl+D exits. Leader `Ctrl+X`: `n` new session, `l` sessions, `m` models, `t` themes, `s` status, `q` exit. For `bash` commands the agent asks for permission: `y` once, `a` always in this session, `n` no. In `embercode run` there is no prompt: bash is denied unless `autoApprove` is set to `true` in the config. File tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `grep`) are confined to the working folder: paths outside it, `..` and symlinks that point outside (including dangling symlinks) are rejected.
+EmberCode extras:
+- `/title`: the agent reads the current conversation and renames the session from it. An empty session shows a notice and makes no model call. The title appears at once in the session tabs and in the session list.
+- `/update`: install the latest EmberCode from `main`, then restart.
+- `/hop`, `/autojb` and `embercode doctor` work as before.
+
+For `bash` commands the agent asks for permission: `y` once, `a` always in this session, `n` no. In `embercode run` there is no prompt: bash is denied unless `autoApprove` is set to `true` in the config. File tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `grep`) are confined to the working folder: paths outside it, `..` and symlinks that point outside (including dangling symlinks) are rejected.
 
 ## Configuration
 
@@ -125,7 +117,7 @@ Keys: Enter sends, Ctrl+J new line, Shift+Tab switches agent (Build/Plan), Ctrl+
 ## Network and privacy notes
 
 - `embercode` talks to Cloudflare (`api.cloudflareclient.com`, `engage.cloudflareclient.com`) and to public echo services (`api.ipify.org`, `ipv4.icanhazip.com`, `api6.ipify.org`, `v6.ident.me`) to measure the real IP before the tunnel and the tunnel IP inside it; `wgcf` 2.3.1 is downloaded from GitHub on first run and verified with a pinned SHA-256.
-- The root helper is installed root-owned in `/usr/local/libexec/embercode`; the user cannot change the code that runs with `sudo`. Root-side commands are looked up only in fixed system folders (root-owned, not writable by others), and paths reach the namespace script as arguments, never as shell code. `wgcf` is copied to a root-only temp folder and the copy is verified and run. The egress check uses the root-owned copy of `egress-check.mjs`.
+- The root helper is installed root-owned in `/usr/local/libexec/embercode`; the user cannot change the code that runs with `sudo`. Root-side commands are looked up only in fixed system folders (root-owned, not writable by others), and paths reach the namespace script as arguments, never as shell code. `wgcf` is copied to a root-only temp folder, the copy is verified and run. The egress check uses the root-owned copy of `egress-check.mjs`.
 - The control socket for rotation lives in a root-owned temp folder (`0711`: the helper creates it, you can connect but not add or replace files), is owned by you (`0600`), and requires a random token generated for each run. The namespace `resolv.conf` file and the staged `wgcf` copy are also created in root-owned folders, never in `~/.embercode`.
 - WARP registration leaves with your real IP toward Cloudflare, never toward OpenCode. Once the tunnel is up, all agent traffic (OpenCode gateway, DNS, shell commands run by the agent) goes through WARP. The VPN Gate fallback downloads the public server list from `vpngate.net` and opens OpenVPN to the chosen server with the host network; after that all agent traffic goes through that tunnel. If you do not want the fallback, do not install `openvpn` or set `gateAfter` higher than `maxRotationsPerTurn`.
 - Everything the guard process does is visible and commented in `lib/root-helper.mjs`, `lib/root-net.mjs` and `lib/root-control.mjs`: create namespace and interface, configure the tunnel, handle rotation, destroy everything on exit.
