@@ -33,7 +33,8 @@ lib/tools.mjs              read_file, write_file, edit_file, list_dir, grep
 lib/tool-defs.mjs          tool schema definitions
 lib/tool-run.mjs           bash tool, tool dispatch and descriptions
 lib/paths.mjs              confined path resolver for the file tools
-lib/tui.mjs                terminal interface
+lib/tui.mjs                terminal interface: clone of the official OpenCode 2.6.4 TUI
+lib/themes.mjs             OpenCode theme palettes and truecolor helpers
 scripts/install.sh         installation into ~/.local
 scripts/install-root-helper.sh  (sudo) root-owned copy of the helper in /usr/local/libexec/embercode
 bin/wgcf                   downloaded on first run (not in the archive)
@@ -63,6 +64,41 @@ bin/wgcf                   downloaded on first run (not in the archive)
 
 A fresh network namespace has only `lo`. A WireGuard tunnel created inside it would open its UDP socket with no network to send it through. So the interface is created on the host network and moved into the namespace afterwards (the same method used for VPNs inside containers). It needs root, so `sudo` is asked once per session.
 
+## TUI and system prompt
+
+The TUI (`lib/tui.mjs`) is a clone of the official OpenCode 2.6.x TUI
+(`packages/tui` in `anomalyco/opencode`, formerly `sst/opencode`):
+
+- Home screen with the two-tone block wordmark (dim left half, bright bold
+  right half; `EmberCode` branding), the rounded composer and a footer line.
+- Session view: transcript on the left (user bar `▌`, markdown answers,
+  reasoning, compact tool rows with spinner/ok/error marks) and a fixed
+  42-column sidebar on the right (session, workspace/branch, context tokens,
+  guard, model, shortcuts, version). `ctrl+x b` toggles the sidebar on wide
+  terminals (width >= 90).
+- Composer with the OpenCode bottom info line `build · model · %` and a
+  permission box above it for `bash`.
+- Themes (`lib/themes.mjs`), default `opencode`; `/themes` opens a live
+  preview picker and saves `theme` to the config.
+- Slash commands `/help`, `/models`, `/model`, `/sessions`, `/new`, `/themes`,
+  `/theme`, `/status`, `/clear`, `/hop`, `/autojb`, `/exit` with a dialog for
+  models, themes, sessions and help; Tab completes slash commands.
+- Keybinds: `ctrl+x` leader (`n l m t b s q`), `esc`, `enter`, `ctrl+j`,
+  `ctrl+c`, `ctrl+d`, `pgup`/`pgdn`.
+- The EmberCode guard lines (IP, WARP/VPN Gate exit, rotation, auto JB) use
+  the same theme colours in the sidebar and footer.
+
+The system prompt is the official OpenCode v2 prompt: the base text from
+`packages/core/src/session/runner/prompt/system.txt` with the tool guidance
+from `system-prompt.ts`, followed by the official environment block from
+`packages/core/src/instructions/builtins.ts` (`Today's date`, `<env>` with
+working directory, workspace root, git repo flag, platform, `/tmp/opencode`
+note, and the worktree/session-move note). `buildSystemPrompt` adds no own
+identity or language rule; optional auto JB text sits between the base prompt
+and the env block. `withOpencodeEnvelope` in `lib/opencode-envelope.mjs` adds
+the same block to any request whose system prompt lacks it, and never adds it
+twice. The guard, provider and tool layers are unchanged.
+
 ## Turn flow
 
 1. The agent sends `POST /inference/openai/v1/chat/completions` (SSE) with `User-Agent: opencode/<version>`, `x-opencode-client: opencode`, session/project ids and **no** Authorization.
@@ -80,7 +116,7 @@ A fresh network namespace has only `lo`. A WireGuard tunnel created inside it wo
 
 ## Tests
 
-- `npm test` (Node test runner, `test/*.test.mjs`): file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
+- `npm test` (Node test runner, `test/*.test.mjs`): TUI render smoke test and theme list, official OpenCode system prompt and env block, file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
 - CI `.github/workflows/ci.yml` runs syntax checks and the tests on Node 20 and 22 on every push and pull request.
 - `embercode doctor --net`: real tunnel test (only on a machine with `ip`, `wg`, `sudo`). CI does not cover a full namespace + WireGuard run.
 
