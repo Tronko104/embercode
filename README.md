@@ -4,7 +4,7 @@ EmberCode is a terminal coding agent for Linux. You run `embercode` in a project
 
 Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP, with a public VPN Gate server over OpenVPN as the fallback exit when WARP hands out addresses the free gateway already limits. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnels and the helper processes are destroyed by the kernel.
 
-Current version: 0.5.1. Terminal only (CLI + full-screen TUI that is a fork of the official OpenCode v2.6.4 TUI), built for Arch Linux.
+Current version: 0.5.2. Terminal only (CLI + full-screen TUI that is a fork of the official OpenCode v2.6.4 TUI), built for Arch Linux.
 
 ## What it does
 
@@ -43,7 +43,7 @@ Paste this in a terminal:
 curl -fsSL https://raw.githubusercontent.com/Tronko104/embercode/main/scripts/install-online.sh | bash
 ```
 
-It installs the system packages with `pacman`, downloads the latest code, installs EmberCode (building the TUI fork from the official OpenCode v2.6.4 source on the first install, or using `EMBERCODE_FORK_BIN`), installs the root helper, and adds `~/.local/bin` to your PATH if needed. It asks for your sudo password twice: once for `pacman`, once for the helper.
+It installs the system packages with `pacman`, downloads the latest code, installs EmberCode (downloading the prebuilt TUI fork `embercode-linux-x64` from the GitHub release and verifying its SHA-256), installs the root helper, and adds `~/.local/bin` to your PATH if needed. It asks for your sudo password twice: once for `pacman`, once for the helper. It does not compile OpenCode or download the 2.6 GB of build dependencies on your machine.
 
 ### From a checkout or source archive
 
@@ -53,7 +53,7 @@ It installs the system packages with `pacman`, downloads the latest code, instal
 
 The script copies everything into `~/.local/share/embercode` and creates the symlink `~/.local/bin/embercode` (no sudo).
 
-The TUI is the official OpenCode v2.6.4 source (`anomalyco/opencode` tag v2.6.4) with the EmberCode patch (`fork/patches/0001-embercode-fork.patch`). `scripts/install.sh` installs the binary into `~/.local/share/embercode/fork/bin/embercode`; if a built binary is not available (for example on a fresh checkout), it runs `scripts/build-fork.sh`: it downloads the upstream source and Bun 1.4.4, installs about 2.6 GB of build dependencies and compiles one binary with version 0.5.1. Set `EMBERCODE_FORK_BIN=/path/to/binary` to install a binary you already built.
+The TUI is the official OpenCode v2.6.4 source (`anomalyco/opencode` tag v2.6.4) with the EmberCode patch (`fork/patches/0001-embercode-fork.patch`). `scripts/install.sh` downloads the prebuilt `embercode-linux-x64` binary from the GitHub release `v<VERSION>` (for example `https://github.com/Tronko104/embercode/releases/download/v0.5.2/embercode-linux-x64`), verifies its SHA-256 against `fork/SHA256SUMS` and the release `.sha256` asset, and installs it into `~/.local/share/embercode/fork/bin/embercode`. It also removes leftovers of failed local builds (`fork/src`, `fork/node_modules`, `fork/build`). The binary is built in the cloud by `.github/workflows/release-fork.yml`; your machine does not compile it. Set `EMBERCODE_FORK_BIN=/path/to/binary` to install a local binary, or `EMBERCODE_BUILD_FORK=1` to force a local source build with `scripts/build-fork.sh` (downloads the upstream source and Bun 1.4.4, installs about 2.6 GB of build dependencies).
 
 Then install the privileged guard helper once. It goes into `/usr/local/libexec/embercode`, owned by root and read-only:
 
@@ -117,7 +117,7 @@ For `bash` commands the agent asks for permission: `y` once, `a` always in this 
 ## Network and privacy notes
 
 - `embercode` talks to Cloudflare (`api.cloudflareclient.com`, `engage.cloudflareclient.com`) and to public echo services (`api.ipify.org`, `ipv4.icanhazip.com`, `api6.ipify.org`, `v6.ident.me`) to measure the real IP before the tunnel and the tunnel IP inside it; `wgcf` 2.3.1 is downloaded from GitHub on first run and verified with a pinned SHA-256.
-- The root helper is installed root-owned in `/usr/local/libexec/embercode`; the user cannot change the code that runs with `sudo`. Root-side commands are looked up only in fixed system folders (root-owned, not writable by others), and paths reach the namespace script as arguments, never as shell code. `wgcf` is copied to a root-only temp folder, the copy is verified and run. The egress check uses the root-owned copy of `egress-check.mjs`.
+- The root helper is installed root-owned in `/usr/local/libexec/embercode`; the user cannot change the code that runs with `sudo`. Root-side commands are looked up only in fixed system folders (root-owned, not writable by others), and paths reach the namespace script as arguments, never as shell code. `wgcf` is copied to a root-only temp folder and the copy is verified and run. The egress check uses the root-owned copy of `egress-check.mjs`.
 - The control socket for rotation lives in a root-owned temp folder (`0711`: the helper creates it, you can connect but not add or replace files), is owned by you (`0600`), and requires a random token generated for each run. The namespace `resolv.conf` file and the staged `wgcf` copy are also created in root-owned folders, never in `~/.embercode`.
 - WARP registration leaves with your real IP toward Cloudflare, never toward OpenCode. Once the tunnel is up, all agent traffic (OpenCode gateway, DNS, shell commands run by the agent) goes through WARP. The VPN Gate fallback downloads the public server list from `vpngate.net` and opens OpenVPN to the chosen server with the host network; after that all agent traffic goes through that tunnel. If you do not want the fallback, do not install `openvpn` or set `gateAfter` higher than `maxRotationsPerTurn`.
 - Everything the guard process does is visible and commented in `lib/root-helper.mjs`, `lib/root-net.mjs` and `lib/root-control.mjs`: create namespace and interface, configure the tunnel, handle rotation, destroy everything on exit.

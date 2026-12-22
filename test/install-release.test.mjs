@@ -29,12 +29,20 @@ function serve(map) {
   })
 }
 
-async function runInstall(base, extraEnv = {}) {
+async function runInstall(base, extraEnv = {}, pinSha = GOOD_SHA) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-install-test-"))
   const home = path.join(root, "home")
   const dest = path.join(root, "dest")
   const bin = path.join(root, "bin")
+  const repo = path.join(root, "repo")
   fs.mkdirSync(home, { recursive: true })
+  fs.mkdirSync(repo, { recursive: true })
+  fs.cpSync(path.join(ROOT, "scripts"), path.join(repo, "scripts"), { recursive: true })
+  for (const name of ["lib", "docs", "bin"]) fs.symlinkSync(path.join(ROOT, name), path.join(repo, name))
+  for (const name of ["VERSION", "package.json", "README.md", "LICENSE"]) fs.symlinkSync(path.join(ROOT, name), path.join(repo, name))
+  fs.mkdirSync(path.join(repo, "fork"), { recursive: true })
+  fs.symlinkSync(path.join(ROOT, "fork", "patches"), path.join(repo, "fork", "patches"))
+  fs.writeFileSync(path.join(repo, "fork", "SHA256SUMS"), `${pinSha}  embercode-linux-x64\n`)
   fs.mkdirSync(path.join(dest, "vendor"), { recursive: true })
   fs.mkdirSync(path.join(dest, "fork", "src"), { recursive: true })
   fs.mkdirSync(path.join(dest, "fork", "node_modules", "pkg"), { recursive: true })
@@ -44,8 +52,8 @@ async function runInstall(base, extraEnv = {}) {
   fs.writeFileSync(fakeBun, "#!/bin/sh\necho 0\n")
   fs.chmodSync(fakeBun, 0o755)
   const res = await new Promise((resolve) => {
-    const child = spawn("bash", [path.join(ROOT, "scripts", "install.sh")], {
-      cwd: ROOT,
+    const child = spawn("bash", [path.join(repo, "scripts", "install.sh")], {
+      cwd: repo,
       env: {
         ...process.env,
         HOME: home,
@@ -91,7 +99,7 @@ test("install.sh rejects a fork binary with a wrong SHA-256 and does not compile
     "/embercode-linux-x64.sha256": `${"0".repeat(64)}  embercode-linux-x64\n`
   })
   try {
-    const { res, root, dest } = await runInstall(base)
+    const { res, root, dest } = await runInstall(base, {}, "0".repeat(64))
     assert.notEqual(res.status, 0)
     assert.equal(fs.existsSync(path.join(dest, "fork", "bin", "embercode")), false)
     assert.match(res.stderr + res.stdout, /SHA-256 della TUI non valido/)
