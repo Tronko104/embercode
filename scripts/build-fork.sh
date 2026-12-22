@@ -7,7 +7,7 @@
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:-$DIR/fork/bin/embercode}"
-VERSION="$(cat "$DIR/VERSION" 2>/dev/null | tr -d '[:space:]' || echo 0.5.2)"
+VERSION="$(cat "$DIR/VERSION" 2>/dev/null | tr -d '[:space:]' || echo 0.5.0)"
 OPENCODE_REF="${OPENCODE_FORK_REF:-v2.6.4}"
 BUN_VERSION="${EMBERCODE_BUILD_BUN_VERSION:-1.4.4}"
 PATCH_FILE="$DIR/fork/patches/0001-embercode-fork.patch"
@@ -28,7 +28,7 @@ if [ ! -f "$SRC/packages/cli/package.json" ]; then
   mkdir -p "$SRC"
   curl -fsSL "https://github.com/anomalyco/opencode/archive/refs/tags/${OPENCODE_REF}.tar.gz" | tar -xz -C "$SRC" --strip-components=1
 fi
-if ! grep -q 'id: "session.title"' "$SRC/packages/tui/src/routes/session/index.tsx"; then
+if ! grep -q 'name: "session.title"' "$SRC/packages/tui/src/app.tsx"; then
   echo "-> applico la patch EmberCode..." >&2
   (cd "$SRC" && patch -p1 --forward < "$PATCH_FILE")
 fi

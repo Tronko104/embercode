@@ -1,5 +1,5 @@
 diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/updater.ts
-index 0c38bab2..edc38d91 100644
+index 0c38bab2..f72ef662 100644
 --- a/packages/cli/src/services/updater.ts
 +++ b/packages/cli/src/services/updater.ts
 @@ -124,6 +124,21 @@ export interface Interface {
@@ -24,6 +24,15 @@ index 0c38bab2..edc38d91 100644
  export function decodePolicy(text: string): Policy | undefined {
    // The CLI only projects this host-level preference instead of initializing
    // the location-scoped server configuration graph.
+@@ -304,7 +319,7 @@ const make = Effect.gen(function* () {
+       command,
+       run: retaining(
+         method,
+-        exec(command, "5 minutes").pipe(
++        exec(command, "10 minutes").pipe(
+           Effect.flatMap((result) => (result.code === 0 ? Effect.void : Effect.fail(new Error(resultDetail(result))))),
+         ),
+         global.tmp,
 @@ -398,12 +413,28 @@ const make = Effect.gen(function* () {
      return version
    })
@@ -59,6 +68,15 @@ index 0c38bab2..edc38d91 100644
  
    const managedError = (owner: { name: string; command: string }, target: string) =>
      new UpgradeError({
+@@ -463,7 +494,7 @@ const make = Effect.gen(function* () {
+         },
+         cause === undefined ? undefined : { cause },
+       )
+-    return exec(input.command, "5 minutes").pipe(
++    return exec(input.command, "10 minutes").pipe(
+       Effect.flatMap((result) =>
+         result.code === 0 ? Effect.succeed(result) : Effect.fail(failure(resultDetail(result))),
+       ),
 @@ -625,6 +656,10 @@ const make = Effect.gen(function* () {
        current,
        latest: version,
@@ -145,7 +163,7 @@ index 0c38bab2..edc38d91 100644
      },
      Effect.catch((error) => Effect.logWarning("update check failed", { error }).pipe(Effect.as(undefined))),
 diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
-index 32eb1052..c4f9ff6c 100644
+index 32eb1052..c64c289a 100644
 --- a/packages/tui/src/app.tsx
 +++ b/packages/tui/src/app.tsx
 @@ -686,14 +686,14 @@ function App() {
@@ -165,7 +183,32 @@ index 32eb1052..c4f9ff6c 100644
          return
        }
  
-@@ -1116,7 +1116,7 @@ function App() {
+@@ -825,6 +825,24 @@ function App() {
+           dialog.replace(() => <DialogSessionList />)
+         },
+       },
++      {
++        name: "session.title",
++        title: "Rename session from chat",
++        category: "Session",
++        slash: { name: "title" },
++        run: () => {
++          if (route.data.type !== "session") {
++            toast.show({ message: "session is empty: send a message first", variant: "error", duration: 4000 })
++            return
++          }
++          const sessionID = route.data.sessionID
++          if (!data.session.message.list(sessionID).some((message) => message.type === "user")) {
++            toast.show({ message: "session is empty: send a message first", variant: "error", duration: 4000 })
++            return
++          }
++          void data.session.title.generate(sessionID).catch((error) => toast.error(error))
++        },
++      },
+       {
+         name: "session.new",
+         title: "New session",
+@@ -1116,7 +1134,7 @@ function App() {
          ? [
              {
                name: "opencode.update",
@@ -174,7 +217,7 @@ index 32eb1052..c4f9ff6c 100644
                slash: { name: "update" },
                run: () => updater.open?.("manual"),
                category: "System",
-@@ -1222,7 +1222,7 @@ function App() {
+@@ -1222,7 +1240,7 @@ function App() {
          name: "docs.open",
          title: "Open docs",
          run: () => {
@@ -237,27 +280,3 @@ index ddba5555..81646b4e 100644
                </FadeInText>
              </box>
            </Show>
-diff --git a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes/session/index.tsx
-index f4c32d72..355eeb66 100644
---- a/packages/tui/src/routes/session/index.tsx
-+++ b/packages/tui/src/routes/session/index.tsx
-@@ -1334,6 +1334,19 @@ export function Session(props: {
-         ).catch((error) => toast.error(error))
-       },
-     },
-+    {
-+      title: "Rename session from chat",
-+      id: "session.title",
-+      group: "Session",
-+      slash: { name: "title" },
-+      run: () => {
-+        if (!messages().some((message) => message.type === "user")) {
-+          toast.show({ message: "session is empty: send a message first", variant: "error", duration: 4000 })
-+          return
-+        }
-+        void data.session.title.generate(route.sessionID).catch((error) => toast.error(error))
-+      },
-+    },
-     {
-       title: "Jump to message",
-       id: "session.timeline",
