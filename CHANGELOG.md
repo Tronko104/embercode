@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.4.2 - 2026-12-22
+
+Faithful OpenCode 2.6.4 home screen and session view, verified against the
+official binary in a PTY at 120x32.
+
+- `lib/tui.mjs` rewritten to match OpenCode 2.6.4 (`anomalyco/opencode`
+  v2.6.4, OpenTUI) cell for cell: full black background (`#080808`) with a
+  monochrome palette, no sidebar, no panels; official block wordmark (left
+  half grey, right half white bold) centred on the home screen; composer
+  `min(75, cols-4)` centred with `#1c1c1c` interior, blue `┃` left border,
+  `Ask anything… "Fix a TODO in the codebase"` placeholder and
+  `Build · model · high` line (`Build` blue, `high` orange); `~` and
+  `shift+tab agents  ctrl+p commands` under the box; version bottom right.
+- Tab bar at the top when more than one session is open (active tab on a
+  lighter background, `+ New session` when empty, inactive tabs grey).
+- Session view: clean black transcript with a blue `┃` bar on user messages,
+  plain markdown, grey reasoning with a faint left bar, compact tool rows
+  with spinner and result line, muted notices, same composer at the bottom,
+  compact permission panel (`[y] once [a] always [n] no`).
+- Interactive keys: `ctrl+p` OpenCode command palette (`Search commands`,
+  grouped entries, blue bar selection, type to filter), `shift+tab` cycles
+  agent (Build/Plan), `/` inline autocomplete strip, Tab completion, and our
+  commands (`/themes`, `/hop`, `/status`, `/clear`, `/sessions`, `/new`,
+  `/models`, `/model`, `/autojb`, `/exit`, `/help`) in the same minimal
+  dialog style.
+- Guard lines reduced to one muted status line in the bottom-left corner
+  (`● WARP <ip>` or `○ guard off`); rotation and auto JB stay in `/status`
+  and transcript notices. Removed the sidebar, its shortcuts and `ctrl+x b`.
+- `lib/themes.mjs`: default `opencode` palette set to the official v2 values
+  (background `#080808`, panel `#1c1c1c`, text `#ffffff`, muted `#7f7f7f`,
+  blue `#8787ff`, orange `#f5a742`); extra themes remain selectable from
+  `/themes`.
+- Tests: `test/tui.test.mjs` rewritten for the new layout (background and
+  monochrome palette, wordmark, composer geometry, palette, slash
+  autocomplete, session tabs, dialogs, permission panel, guard notice).
+- Guard, providers, prompt and tools are unchanged. 75 tests.
+
 ## 0.4.1 - 2026-12-22
 
 OpenCode TUI clone and the official OpenCode system prompt.
