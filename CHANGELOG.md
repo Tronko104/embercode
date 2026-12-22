@@ -1,3 +1,32 @@
+## 0.5.1 - 2026-12-22
+
+Fix startup in the real network guard: `embercode` crashed with
+`Error: listen EADDRNOTAVAIL: address not available 127.0.0.1` when the fork
+started the local gateway proxy inside the isolated network namespace.
+
+- Cause: a new Linux network namespace starts with the loopback interface `lo`
+  DOWN, so binding `127.0.0.1` fails with `EADDRNOTAVAIL`. The old CLI did not
+  bind loopback, so the guard never needed `lo`.
+- Fix (`lib/root-net.mjs`, `lib/root-helper.mjs`): `ensureLoopback()` runs
+  `ip netns exec <ns> ip link set lo up` right after `ip netns add`, before
+  any tunnel setup and before the CLI or the fork TUI starts.
+- `lib/gateway-proxy.mjs`: a listen error is now wrapped in a clear message
+  (`gateway proxy cannot listen on 127.0.0.1:<port>: the loopback interface
+  'lo' is down in the network namespace`) with the original error code.
+- `lib/cli.mjs`: catches proxy startup errors and exits with a clean
+  `embercode: cannot start the local gateway proxy: ...` message instead of an
+  uncaught Node stack trace. It builds the fork provider config once, checks
+  that `baseURL` is `http://127.0.0.1:<actual proxy port>/v1`, and passes that
+  same config in `OPENCODE_CONFIG_CONTENT`.
+- `lib/launcher.mjs`: after `sudo -v`, checks `sudo -n true` so the guard
+  fails early with a clear message when sudo credentials are not cached for
+  non-interactive use; a non-zero helper exit prints `network guard did not
+  start (exit code N)`.
+- Tests: new `test/netns-lo.test.mjs` (loopback command, helper ordering,
+  real `EADDRNOTAVAIL` in a user network namespace with `lo` down and then up,
+  plus an unassigned bind address mapped to the clear message, fork URL check,
+  non-interactive sudo checks). 104 tests.
+
 ## 0.5.0 - 2026-12-22
 
 The TUI is now a real fork of the official OpenCode v2.6.4 TUI
