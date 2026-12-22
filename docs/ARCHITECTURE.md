@@ -86,8 +86,14 @@ is the only delta on upstream:
   downloads `main.tar.gz` from `Tronko104/embercode`, extracts it in a temp
   folder, runs `scripts/install.sh`, and runs
   `sudo .../install-root-helper.sh` only when a helper `FILES` entry differs
-  from `/usr/local/libexec/embercode`. Network/download errors leave the
-  system unchanged. It never installs OpenCode.
+  from `/usr/local/libexec/embercode`. Before calling the updater the TUI
+  calls `renderer.suspend()` (leaves the alternate screen, restores cooked
+  mode and cursor), and always calls `renderer.resume()` afterwards. The
+  helper install uses `sudo -A` with a temporary askpass script that opens
+  `/dev/tty`, prints the sudo prompt and reads the password with echo off
+  (Ctrl+C restores echo and exits 130). Missing `sudo` or a cancelled prompt
+  fails with a clear message; the old helper stays installed. Network /
+  download errors leave the system unchanged. It never installs OpenCode.
 - Guard status in the home footer and in the prompt footer: `● WARP <ip>` when `EMBERCODE_IN_GUARD=1` (`EMBERCODE_EGRESS_IP` is the current egress IP) or `○ guard off` without the guard.
 - Branding: EmberCode window title and update dialog texts.
 

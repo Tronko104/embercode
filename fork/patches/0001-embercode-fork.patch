@@ -1,5 +1,5 @@
 diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/updater.ts
-index 0c38bab2..f72ef662 100644
+index 0c38bab2..6c8a954a 100644
 --- a/packages/cli/src/services/updater.ts
 +++ b/packages/cli/src/services/updater.ts
 @@ -124,6 +124,21 @@ export interface Interface {
@@ -88,7 +88,7 @@ index 0c38bab2..f72ef662 100644
      const next = action(current, version, policy)
      if (next === "none") {
        yield* Effect.logInfo("update check done", { action: "up-to-date" })
-@@ -648,43 +683,31 @@ const make = Effect.gen(function* () {
+@@ -648,43 +683,57 @@ const make = Effect.gen(function* () {
    })
  
    const apply = Effect.fn("cli.updater.apply")(function* (version: string) {
@@ -105,14 +105,40 @@ index 0c38bab2..f72ef662 100644
 +    const script = [
 +      "set -euo pipefail",
 +      'tmp="$(mktemp -d /tmp/embercode-update.XXXXXX)"',
-+      "trap 'rm -rf \"$tmp\"' EXIT",
++      'askpass=""',
++      'cleanup() { [ -n "$askpass" ] && rm -f "$askpass"; rm -rf "$tmp"; }',
++      "trap cleanup EXIT",
 +      'curl -fsSL "https://github.com/Tronko104/embercode/archive/refs/heads/main.tar.gz" | tar -xz -C "$tmp" --strip-components=1',
 +      'bash "$tmp/scripts/install.sh"',
 +      'helper="${EMBERCODE_HELPER_DIR:-/usr/local/libexec/embercode}"',
 +      'changed=0',
 +      `FILES="$(sed -n 's/^FILES="\\(.*\\)"/\\1/p' "$tmp/scripts/install-root-helper.sh")"`,
 +      'for f in $FILES; do cmp -s "$tmp/lib/$f" "$helper/$f" || changed=1; done',
-+      'if [ "$changed" = 1 ]; then sudo "$tmp/scripts/install-root-helper.sh"; fi',
++      'if [ "$changed" = 1 ]; then',
++      '  if ! command -v sudo >/dev/null 2>&1; then',
++      '    echo "embercode: sudo is required to update the root helper. Run manually: sudo $tmp/scripts/install-root-helper.sh" >&2',
++      '    exit 1',
++      '  fi',
++      '  askpass="$(mktemp /tmp/embercode-askpass.XXXXXX)"',
++      `  cat > "$askpass" <<'EMBERCODE_ASKPASS'`,
++      '#!/bin/sh',
++      'exec 3<>/dev/tty 2>/dev/null || { echo "embercode: cannot read the sudo password: no terminal." >&2; exit 1; }',
++      "trap 'stty echo <&3 2>/dev/null || true; echo >&3; exit 130' INT TERM",
++      'printf "%s" "${1:-[sudo] password: }" >&3',
++      'stty -echo <&3 2>/dev/null || true',
++      'IFS= read -r password <&3',
++      'status=$?',
++      'stty echo <&3 2>/dev/null || true',
++      'echo >&3',
++      '[ "$status" = 0 ] && printf "%s\\n" "$password"',
++      'exit "$status"',
++      'EMBERCODE_ASKPASS',
++      '  chmod 700 "$askpass"',
++      '  if ! SUDO_ASKPASS="$askpass" sudo -A "$tmp/scripts/install-root-helper.sh"; then',
++      '    echo "embercode: root helper update cancelled or failed; the previous helper is still installed." >&2',
++      '    exit 1',
++      '  fi',
++      'fi',
 +    ].join("\n")
 +    const result = yield* exec(["bash", "-lc", script], "10 minutes")
 +    if (result.code !== 0)
@@ -153,7 +179,7 @@ index 0c38bab2..f72ef662 100644
        return action(OPENCODE_VERSION, current, "auto") === "none"
          ? undefined
          : { type: "installed" as const, version: current }
-@@ -698,7 +721,7 @@ const make = Effect.gen(function* () {
+@@ -698,7 +747,7 @@ const make = Effect.gen(function* () {
        if (!result) return undefined
        if (result.policy === "notify") return { type: "available" as const, version: result.version }
        onInstall(result.version)
@@ -265,6 +291,51 @@ index bd4a56ce..0479be76 100644
              </Match>
              <Match when={current.type === "unavailable"}>
                <text fg={theme.text.muted} wrapMode="word">
+diff --git a/packages/tui/src/context/update-notification.tsx b/packages/tui/src/context/update-notification.tsx
+index 0b5f942d..fc8dc92e 100644
+--- a/packages/tui/src/context/update-notification.tsx
++++ b/packages/tui/src/context/update-notification.tsx
+@@ -1,3 +1,4 @@
++import { useRenderer } from "@opentui/solid"
+ import { createSignal, onCleanup, onMount } from "solid-js"
+ import { createSimpleContext } from "./helper"
+ import { useLog } from "./log"
+@@ -29,6 +30,7 @@ export type UpdateSource = {
+ export const { use: useUpdateNotification, provider: UpdateNotificationProvider } = createSimpleContext({
+   name: "UpdateNotification",
+   init: (props: { updater?: UpdateSource }) => {
++    const renderer = useRenderer()
+     const event = useEvent()
+     const exit = useExit()
+     const epilogue = useEpilogue()
+@@ -71,13 +73,20 @@ export const { use: useUpdateNotification, provider: UpdateNotificationProvider
+       const current = state()
+       if (!updater || !current || current.type !== "available") return
+       setState({ type: "installing", version: current.version })
+-      await updater.apply(current.version).then(
+-        () => {
+-          epilogue.updatedVersion(current.version)
+-          setState({ type: "installed", version: current.version })
+-        },
+-        (error) => setState({ type: "failed", message: errorMessage(error) }),
+-      )
++      try {
++        // The updater may need sudo for the root helper. Leave alternate screen and raw mode so
++        // the askpass helper can read the password from the terminal, then restore the TUI.
++        await renderer.suspend()
++        try {
++          await updater.apply(current.version)
++        } finally {
++          await renderer.resume()
++        }
++        epilogue.updatedVersion(current.version)
++        setState({ type: "installed", version: current.version })
++      } catch (error) {
++        setState({ type: "failed", message: errorMessage(error) })
++      }
+     }
+ 
+     const check = async (signal: AbortSignal) => {
 diff --git a/packages/tui/src/feature-plugins/home/footer.tsx b/packages/tui/src/feature-plugins/home/footer.tsx
 index 31a39556..d50252c9 100644
 --- a/packages/tui/src/feature-plugins/home/footer.tsx

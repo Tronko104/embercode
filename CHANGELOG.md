@@ -1,3 +1,23 @@
+## 0.5.4 - 2026-12-22
+
+Fix `/update` on Arch when the root helper must be updated: `sudo` failed with
+"a terminal is required to read the password" because the TUI kept the
+terminal in raw mode / alternate screen and the updater child had no tty.
+
+- Fork updater (`packages/cli/src/services/updater.ts`): when the helper
+  `FILES` changed, install the helper with `sudo -A` and a temporary askpass
+  script. The script opens `/dev/tty`, writes the sudo prompt there and reads
+  the password with echo off; Ctrl+C restores echo and exits 130. Missing
+  `sudo` or a cancelled password fails with a clear message and leaves the
+  previous helper installed.
+- TUI (`packages/tui/src/context/update-notification.tsx`): before
+  `updater.apply()` call `renderer.suspend()` to leave the alternate screen
+  and restore normal terminal mode, and always call `renderer.resume()` after
+  the update (success or failure), so the password is typed on a normal
+  terminal and the dialog then shows the outcome / Restart.
+- Fork patch regenerated; tests check the suspend/askpass path.
+- Version 0.5.4; release binary rebuilt and `fork/SHA256SUMS` updated.
+
 ## 0.5.3 - 2026-12-22
 
 Fix the two failures seen on Arch 0.5.2: misleading guard failure on exit and the TUI stuck on "thinking" with no text.
