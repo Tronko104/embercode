@@ -9,8 +9,12 @@ import {
   newIdentity,
   rotateIdentity,
   forcePublicAuth,
-  isPublicAuthForced
+  isPublicAuthForced,
+  loadIdentity
 } from "../lib/identity.mjs"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
 
 const identity = { nonce: "a".repeat(32), ua: "ua-test", clientLabel: "oc-abc123", stamped: 1790000000000, publicUntil: 0 }
 
@@ -78,4 +82,22 @@ test("rotateIdentity changes nonce, user agent and client label and keeps public
   assert.notEqual(second.clientLabel, first.clientLabel)
   assert.equal(second.publicUntil, first.publicUntil)
   assert.equal(second.nonce.length, 32)
+})
+
+test("a fresh launch rotates the persisted identity", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-id-"))
+  const saved = process.env.EMBERCODE_HOME
+  process.env.EMBERCODE_HOME = dir
+  try {
+    const first = loadIdentity()
+    const again = loadIdentity()
+    assert.equal(again.nonce, first.nonce)
+    const fresh = loadIdentity({ fresh: true })
+    assert.notEqual(fresh.nonce, first.nonce)
+    assert.equal(loadIdentity().nonce, fresh.nonce)
+  } finally {
+    if (saved === undefined) delete process.env.EMBERCODE_HOME
+    else process.env.EMBERCODE_HOME = saved
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

@@ -1,3 +1,37 @@
+## 0.5.7 - 2026-12-22
+
+Fix the real 0.5.5/0.5.6 failures on Arch with the WARP guard: silent same-IP
+retries, long hidden rotation spinners and ENETUNREACH retry loops.
+
+- On a 429 / free usage limit with an active guard the gateway proxy now
+  rotates the request identity and the exit IP immediately (no same-IP quick
+  retries). The first hops rotate WARP; after `gateAfter` hops (default 2) it
+  asks for the VPN Gate exit. Same-IP WARP answers switch to VPN Gate early.
+  Rotations stop at `maxRotationsPerTurn` (default 4) or `limitBudgetMs`
+  (default 90 s) with a clear message in the transcript.
+- Live footer status: `lib/status.mjs` writes `gateway-status.json` and the
+  fork footer polls it (`util/embercode-guard.ts`), showing
+  `● rotating WARP...`, `● rotating VPN Gate...`, `● restoring WARP tunnel...`
+  and the new exit IP (`● WARP <ip>` / `● VPN Gate <ip>`).
+- Tunnel readiness and recovery: `root-net.mjs` waits for the tunnel link and
+  IPv4 route, probes egress with a short timeout before declaring a tunnel
+  ready, and `root-control.mjs` has a `check` command that verifies and
+  recreates the tunnel if needed. The proxy handles ENETUNREACH and other
+  tunnel errors by asking the guard to check/restore the tunnel at most
+  `maxNetworkRecoveries` times (default 2), then stops with a readable error.
+  Terminal gateway errors are sent as non-retryable SSE errors so the fork TUI
+  shows the message instead of its own `Retrying in ...` loop.
+- Restart path: each launch rotates the persisted request identity; the CLI
+  compares the new exit IP with `~/.embercode/last-egress.json`, tries a
+  rotation when WARP reused the same address, and otherwise says clearly in
+  the footer why the same IP is reused.
+- Fork patch regenerated (live footer guard status); tests for always-429
+  rotation/cap, successful rotation resume, ENETUNREACH recovery, persistent
+  ENETUNREACH stop and fresh-launch identity.
+- Version 0.5.7; release binary rebuilt, `fork/SHA256SUMS` updated. From
+  0.5.5 install this release with the curl installer (the 0.5.5 binary has
+  the old flow compiled in).
+
 ## 0.5.6 - 2026-12-22
 
 Home wordmark, post-exit text and clean update close after the 0.5.4 -> 0.5.5

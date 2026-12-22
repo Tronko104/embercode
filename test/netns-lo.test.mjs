@@ -43,7 +43,7 @@ test("root helper brings lo up after creating the namespace and before starting 
   assert.ok(add > 0, "netns add missing")
   assert.ok(loopback > add, "ensureLoopback() must be called after ip netns add")
   assert.ok(spawnChild > loopback, "ensureLoopback() must be called before the CLI starts")
-  assert.match(helper, /const \{ cleanupNamespace, ensureLoopback, freshTunnel, freshGateTunnel \} = netOps/)
+  assert.match(helper, /const \{ cleanupNamespace, ensureLoopback, freshTunnel, freshGateTunnel, checkTunnel \} = netOps/)
 })
 
 test("gateway proxy reports a clear error when loopback is unavailable (EADDRNOTAVAIL)", async () => {

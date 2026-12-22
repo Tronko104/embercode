@@ -405,52 +405,70 @@ index 0b5f942d..ba388e4c 100644
  
      const check = async (signal: AbortSignal) => {
 diff --git a/packages/tui/src/feature-plugins/home/footer.tsx b/packages/tui/src/feature-plugins/home/footer.tsx
-index 31a39556..d50252c9 100644
+index 31a39556..cdf1f1ed 100644
 --- a/packages/tui/src/feature-plugins/home/footer.tsx
 +++ b/packages/tui/src/feature-plugins/home/footer.tsx
-@@ -4,6 +4,12 @@ import { useTerminalDimensions } from "../../util/terminal-dimensions"
+@@ -3,6 +3,7 @@ import { createMemo, Match, Show, Switch } from "solid-js"
+ import { useTerminalDimensions } from "../../util/terminal-dimensions"
  import { usePlugin } from "../../plugin/context"
  import { Slot } from "../../plugin/render"
++import { createGuardView } from "../../util/embercode-guard"
  
-+function guardLabel() {
-+  return process.env.EMBERCODE_IN_GUARD === "1"
-+    ? `● WARP ${process.env.EMBERCODE_EGRESS_IP || "on"}`
-+    : "○ guard off"
-+}
-+
  export function homeFooterVisibility(width: number) {
    return {
-     mcpCommand: width >= 64,
-@@ -94,6 +100,17 @@ function View(props: { context: Plugin.Context }) {
+@@ -76,6 +77,7 @@ function Plugins(props: { context: Plugin.Context }) {
+ 
+ function View(props: { context: Plugin.Context }) {
+   const dimensions = useTerminalDimensions()
++  const guardView = createGuardView()
+   const visibility = createMemo(() => homeFooterVisibility(dimensions().width))
+ 
+   return (
+@@ -94,6 +96,19 @@ function View(props: { context: Plugin.Context }) {
          <Plugins context={props.context} />
          <Slot path="home.footer.status" />
          <box flexGrow={1} />
 +        <box flexShrink={0}>
 +          <text
 +            fg={
-+              process.env.EMBERCODE_IN_GUARD === "1"
-+                ? props.context.theme.text.feedback.success.base
-+                : props.context.theme.text.muted
++              process.env.EMBERCODE_IN_GUARD !== "1"
++                ? props.context.theme.text.muted
++                : guardView().rotating
++                  ? props.context.theme.text.feedback.warning.base
++                  : props.context.theme.text.feedback.success.base
 +            }
 +          >
-+            {guardLabel()}
++            {guardView().label}
 +          </text>
 +        </box>
          <Show when={visibility().version}>
            <box flexShrink={0}>
              <text fg={props.context.theme.text.muted}>{props.context.app.version}</text>
 diff --git a/packages/tui/src/feature-plugins/prompt/footer.tsx b/packages/tui/src/feature-plugins/prompt/footer.tsx
-index d03625d2..c02798e8 100644
+index d03625d2..6900bf93 100644
 --- a/packages/tui/src/feature-plugins/prompt/footer.tsx
 +++ b/packages/tui/src/feature-plugins/prompt/footer.tsx
-@@ -44,7 +44,12 @@ export function PromptFooter(props: {
+@@ -8,6 +8,7 @@ import { stringWidth } from "../../util/string-width"
+ import { createGoal, GoalStatus } from "./goal"
+ import { busyCounts, busyTab } from "../../routes/session/composer/tabs"
+ import { useConfig } from "../../config"
++import { createGuardView } from "../../util/embercode-guard"
+ 
+ const money = new Intl.NumberFormat("en-US", {
+   style: "currency",
+@@ -22,6 +23,7 @@ export function PromptFooter(props: {
+   hints?: boolean
+ }) {
+   const dimensions = useTerminalDimensions()
++  const guardView = createGuardView()
+   const [liveHovered, setLiveHovered] = createSignal(false)
+   const counts = createMemo(() =>
+     props.sessionID
+@@ -44,7 +46,9 @@ export function PromptFooter(props: {
      )
      const totalCost = props.context.data.session.cost(props.sessionID)
      const subagentCost = session.parentID ? 0 : Math.max(0, totalCost - (session.cost ?? 0))
-+    const guard =
-+      process.env.EMBERCODE_IN_GUARD === "1"
-+        ? `● WARP ${process.env.EMBERCODE_EGRESS_IP || "on"}`
-+        : "○ guard off"
++    const guard = guardView().label
      const core = [
 +      guard,
        usage ? formatContextUsage(usage.tokens, usage.percent) : undefined,
@@ -513,6 +531,76 @@ index ddba5555..81646b4e 100644
                </FadeInText>
              </box>
            </Show>
+diff --git a/packages/tui/src/util/embercode-guard.ts b/packages/tui/src/util/embercode-guard.ts
+new file mode 100644
+index 00000000..d020f52c
+--- /dev/null
++++ b/packages/tui/src/util/embercode-guard.ts
+@@ -0,0 +1,64 @@
++import fs from "node:fs"
++import { createSignal, onCleanup } from "solid-js"
++
++type EmberStatus = {
++  text?: string
++  ip?: string
++  via?: string
++  error?: string
++  at?: number
++}
++
++export type GuardView = {
++  label: string
++  rotating: boolean
++}
++
++function envView(): GuardView {
++  if (process.env.EMBERCODE_IN_GUARD !== "1") return { label: "○ guard off", rotating: false }
++  const via = process.env.EMBERCODE_EGRESS_VIA || "WARP"
++  const ip = process.env.EMBERCODE_EGRESS_IP || "on"
++  return { label: via === "VPN Gate" ? `● VPN Gate ${ip}` : `● WARP ${ip}`, rotating: false }
++}
++
++function readStatus(file: string): EmberStatus | null {
++  try {
++    return JSON.parse(fs.readFileSync(file, "utf8"))
++  } catch {
++    return null
++  }
++}
++
++/**
++ * Live guard footer: reads the local gateway status file so rotations,
++ * tunnel recovery and the new exit IP appear in the footer while a turn runs.
++ */
++export function createGuardView() {
++  const [view, setView] = createSignal<GuardView>(envView())
++  if (process.env.EMBERCODE_IN_GUARD !== "1") return view
++  const file = process.env.EMBERCODE_STATUS_FILE
++  if (!file) return view
++  let lastKey = ""
++  const refresh = () => {
++    const data = readStatus(file)
++    if (!data) return
++    const fresh = !data.at || Date.now() - data.at < 10 * 60 * 1000
++    const via = data.via || process.env.EMBERCODE_EGRESS_VIA || "WARP"
++    const ip = data.ip || process.env.EMBERCODE_EGRESS_IP || "on"
++    let label = via === "VPN Gate" ? `● VPN Gate ${ip}` : `● WARP ${ip}`
++    let rotating = false
++    if (fresh && data.text) {
++      label = `● ${data.text}`
++      rotating = true
++    }
++    const key = `${label}|${rotating}`
++    if (key === lastKey) return
++    lastKey = key
++    setView({ label, rotating })
++  }
++  refresh()
++  const timer = setInterval(refresh, 250)
++  timer.unref?.()
++  onCleanup(() => clearInterval(timer))
++  return view
++}
 diff --git a/packages/tui/src/util/error.ts b/packages/tui/src/util/error.ts
 index 33dff7be..51ad7b63 100644
 --- a/packages/tui/src/util/error.ts

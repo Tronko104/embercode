@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import http from "node:http"
 import fs from "node:fs"
 import path from "node:path"
-import { prepareMessages, forwardCompletion, startGatewayProxy, forkConfig } from "../lib/gateway-proxy.mjs"
+import { prepareMessages, forwardCompletion, startGatewayProxy, forkConfig, GatewayError } from "../lib/gateway-proxy.mjs"
 import { DEFAULT_CONFIG } from "../lib/config.mjs"
 
 function mockGateway(handler) {
@@ -373,6 +373,8 @@ test("the fork patch carries /title, /update and the EmberCode VERSION check", (
   assert.ok(patch.includes("Update EmberCode"))
   assert.ok(patch.includes("● WARP"), "guard status line missing from the fork patch")
   assert.ok(patch.includes("○ guard off"))
+  assert.ok(patch.includes("createGuardView"), "live footer guard status missing from the fork patch")
+  assert.ok(patch.includes("EMBERCODE_STATUS_FILE"))
   assert.ok(patch.includes("renderer.suspend()"), "update must suspend the TUI before sudo")
   assert.ok(patch.includes("renderer.resume()"), "update must resume the TUI after sudo")
   assert.ok(patch.includes("SUDO_ASKPASS"), "updater must provide an askpass helper")
@@ -433,4 +435,215 @@ test("the fork patch fixes post-exit text and closes once after a successful upd
   assert.ok(!added.includes('setState({ type: "installed", version: current.version })'), "successful update must not show Restart")
   assert.ok(removed.includes('setState({ type: "installed", version: current.version })'), "the Restart state must be removed from install()")
   assert.ok(added.includes("exit()"), "successful update must exit cleanly")
+})
+
+test("429 always rotates WARP then VPN Gate and stops after the cap with a clear error", async () => {
+  let calls = 0
+  const gateway = await mockGateway((req, res) => {
+    calls++
+    res.writeHead(429, { "content-type": "application/json" })
+    res.end(JSON.stringify({ error: { message: "FreeUsageLimitError" } }))
+  })
+  const old = process.env.EMBERCODE_BASE_URL
+  process.env.EMBERCODE_BASE_URL = gateway.url
+  const config = {
+    ...structuredClone(DEFAULT_CONFIG),
+    rotateIdentity: false,
+    maxRotationsPerTurn: 4,
+    gateAfter: 2,
+    limitBudgetMs: 10000
+  }
+  const rotations = []
+  const statuses = []
+  const guard = {
+    active: true,
+    ip: "104.28.239.162",
+    via: "WARP",
+    rotate: async ({ attempt, mode }) => {
+      rotations.push({ attempt, mode })
+      const via = mode === "gate" ? "VPN Gate" : "WARP"
+      return { ok: true, ip: via === "VPN Gate" ? `198.51.100.${attempt}` : `203.0.113.${attempt}`, via }
+    }
+  }
+  const proxy = await startGatewayProxy({ config, guard, cwd: "/tmp/project", models: [], onStatus: (s) => statuses.push(s) })
+  try {
+    const res = await fetch(`http://127.0.0.1:${proxy.port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "deepseek-v4.1-flash-free",
+        stream: true,
+        messages: [{ role: "user", content: "riprendi" }]
+      })
+    })
+    const text = await readAll(res.body)
+    assert.equal(calls, 5, "initial request + 4 rotations, then stop")
+    assert.deepEqual(rotations.map((r) => r.mode), ["warp", "warp", "gate", "gate"])
+    assert.ok(statuses.some((s) => /rotating WARP/.test(s.text || "")))
+    assert.ok(statuses.some((s) => /rotating VPN Gate/.test(s.text || "")))
+    const event = text.split("\n\n").find((line) => line.startsWith("data: {") && line.includes("error"))
+    assert.ok(event, "missing final SSE error")
+    const payload = JSON.parse(event.slice(6))
+    assert.match(payload.error.message, /persists after 4 IP rotations/)
+    assert.equal(payload.error.type, "invalid_request_error")
+    assert.equal(payload.error.code, "embercode_gateway_failed")
+  } finally {
+    if (old === undefined) delete process.env.EMBERCODE_BASE_URL
+    else process.env.EMBERCODE_BASE_URL = old
+    await proxy.close()
+    await new Promise((resolve) => gateway.server.close(resolve))
+  }
+})
+
+test("a 429 then a new IP resumes the stream and reports rotating status", async () => {
+  let calls = 0
+  const gateway = await mockGateway((req, res) => {
+    calls++
+    if (calls === 1) {
+      res.writeHead(429, { "content-type": "application/json" })
+      res.end(JSON.stringify({ error: { message: "FreeUsageLimitError" } }))
+      return
+    }
+    sseResponse(res, { text: "ripreso dopo rotazione" })
+  })
+  const old = process.env.EMBERCODE_BASE_URL
+  process.env.EMBERCODE_BASE_URL = gateway.url
+  const config = {
+    ...structuredClone(DEFAULT_CONFIG),
+    rotateIdentity: false,
+    maxRotationsPerTurn: 3,
+    gateAfter: 2
+  }
+  const statuses = []
+  const rotations = []
+  const guard = {
+    active: true,
+    ip: "104.28.239.162",
+    via: "WARP",
+    rotate: async ({ attempt, mode }) => {
+      rotations.push({ attempt, mode })
+      return { ok: true, ip: "203.0.113.77", via: "WARP" }
+    }
+  }
+  const proxy = await startGatewayProxy({ config, guard, cwd: "/tmp/project", models: [], onStatus: (s) => statuses.push(s) })
+  try {
+    const res = await fetch(`http://127.0.0.1:${proxy.port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "deepseek-v4.1-flash-free",
+        stream: true,
+        messages: [{ role: "user", content: "riprendi" }]
+      })
+    })
+    const text = await readAll(res.body)
+    assert.equal(calls, 2)
+    assert.deepEqual(rotations, [{ attempt: 1, mode: "warp" }])
+    assert.ok(text.includes('"content":"ripreso dopo rotazione"'))
+    assert.ok(statuses.some((s) => /rotating WARP/.test(s.text || "")))
+    assert.equal(statuses.at(-1)?.ip, "203.0.113.77")
+    assert.equal(statuses.at(-1)?.text, "")
+  } finally {
+    if (old === undefined) delete process.env.EMBERCODE_BASE_URL
+    else process.env.EMBERCODE_BASE_URL = old
+    await proxy.close()
+    await new Promise((resolve) => gateway.server.close(resolve))
+  }
+})
+
+test("ENETUNREACH asks the guard to check/recreate the tunnel once and then resumes", async () => {
+  const old = process.env.EMBERCODE_BASE_URL
+  process.env.EMBERCODE_BASE_URL = "http://gateway.test/v1"
+  let calls = 0
+  const fetchImpl = async () => {
+    calls++
+    if (calls === 1) {
+      const err = new Error("bun transport failed: TypeError: ENETUNREACH: Unable to connect. Is the computer able to access the url?")
+      err.code = "ENETUNREACH"
+      throw err
+    }
+    return new Response(
+      'data: {"choices":[{"index":0,"delta":{"content":"dopo tunnel"},"finish_reason":null}]}\n\n' +
+        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      { status: 200, headers: { "content-type": "text/event-stream" } }
+    )
+  }
+  const config = { ...structuredClone(DEFAULT_CONFIG), rotateIdentity: false, maxNetworkRecoveries: 2 }
+  const statuses = []
+  const checks = []
+  const guard = {
+    active: true,
+    ip: "203.0.113.9",
+    via: "WARP",
+    ensure: async (opts) => {
+      checks.push(opts)
+      return { ok: true, ip: "203.0.113.10", via: "WARP" }
+    }
+  }
+  const result = await forwardCompletion({
+    body: { model: "deepseek-v4.1-flash-free", stream: true, messages: [{ role: "user", content: "ciao" }] },
+    config,
+    guard,
+    cwd: "/tmp/project",
+    sessionID: "ses_net",
+    projectID: "prj_net",
+    fetchImpl,
+    onStatus: (s) => statuses.push(s)
+  })
+  if (old === undefined) delete process.env.EMBERCODE_BASE_URL
+  else process.env.EMBERCODE_BASE_URL = old
+  assert.equal(calls, 2)
+  assert.equal(checks.length, 1)
+  assert.equal(result.text, "dopo tunnel")
+  assert.ok(statuses.some((s) => /restoring WARP tunnel/.test(s.text || "")))
+  assert.equal(statuses.at(-1)?.ip, "203.0.113.10")
+  assert.equal(statuses.at(-1)?.text, "")
+})
+
+test("persistent ENETUNREACH is bounded and ends with a readable error", async () => {
+  const old = process.env.EMBERCODE_BASE_URL
+  process.env.EMBERCODE_BASE_URL = "http://gateway.test/v1"
+  let calls = 0
+  const fetchImpl = async () => {
+    calls++
+    const err = new Error("bun transport failed: TypeError: ENETUNREACH: Unable to connect.")
+    err.code = "ENETUNREACH"
+    throw err
+  }
+  const config = { ...structuredClone(DEFAULT_CONFIG), rotateIdentity: false, maxNetworkRecoveries: 2 }
+  let ensures = 0
+  const guard = {
+    active: true,
+    ip: "203.0.113.9",
+    via: "WARP",
+    ensure: async () => {
+      ensures++
+      return { ok: true, ip: `203.0.113.${20 + ensures}`, via: "WARP" }
+    }
+  }
+  try {
+    await assert.rejects(
+      () =>
+        forwardCompletion({
+          body: { model: "deepseek-v4.1-flash-free", stream: true, messages: [{ role: "user", content: "ciao" }] },
+          config,
+          guard,
+          cwd: "/tmp/project",
+          sessionID: "ses_net",
+          projectID: "prj_net",
+          fetchImpl
+        }),
+      (err) => {
+        assert.match(err.message, /Tunnel network unavailable after 3 attempts/)
+        assert.match(err.message, /Stopped/)
+        assert.equal(err.kind, "network")
+        return true
+      }
+    )
+    assert.equal(calls, 3)
+    assert.equal(ensures, 2)
+  } finally {
+    if (old === undefined) delete process.env.EMBERCODE_BASE_URL
+    else process.env.EMBERCODE_BASE_URL = old
+  }
 })

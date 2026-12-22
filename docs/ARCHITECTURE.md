@@ -100,7 +100,7 @@ is the only delta on upstream:
   calls `renderer.resume()`, stays open and the dialog shows the error; the
   old helper stays installed. Network / download errors leave the system
   unchanged. It never installs OpenCode.
-- Guard status in the home footer and in the prompt footer: `● WARP <ip>` when `EMBERCODE_IN_GUARD=1` (`EMBERCODE_EGRESS_IP` is the current egress IP) or `○ guard off` without the guard.
+- Guard status in the home footer and in the prompt footer: `● WARP <ip>` (or `● VPN Gate <ip>`) when `EMBERCODE_IN_GUARD=1`, or `○ guard off` without the guard. `packages/tui/src/util/embercode-guard.ts` polls the JSON status file (`EMBERCODE_STATUS_FILE`, under `~/.embercode/logs/gateway-status.json`) every 250 ms, so `● rotating WARP...`, `● rotating VPN Gate...`, `● restoring WARP tunnel...`, a same-IP restart notice and the new exit IP appear live while a turn runs.
 - Branding: EmberCode window title, update dialog texts and the home
   wordmark. `packages/tui/src/logo.ts` replaces the OpenCode block wordmark
   with `embercode`: left `ember` (grey, 24 columns) and right `code` (white,
@@ -126,15 +126,26 @@ whose `settings.baseURL` is the local proxy and isolated XDG data folders
 under `~/.embercode/tui`. The proxy rewrites the system message to keep the
 EmberCode `<env>` block and optional Auto JB, forwards `/v1/chat/completions`
 through `streamChatCompletion` (or the fallback provider) with the official
-gateway headers, per-request identity, quick retry on 429 and WARP -> VPN Gate
-rotation over the existing guard control socket, and streams OpenAI SSE back
-to the fork. Headers are sent immediately with an initial `: embercode
-connected` comment and periodic `: keepalive` comments (every 10 s) while a
-retry or rotation is pending; every upstream text/reasoning delta is written
-and flushed as soon as it arrives. A 429 before any content is retried/rotated
-transparently; a 429 or error after content has started ends the SSE stream
-with an `{ "error": ... }` event instead of restarting and duplicating the
-partial answer. `/v1/models` returns the EmberCode free list.
+gateway headers, per-request identity, immediate WARP -> VPN Gate rotation on
+429 and bounded tunnel recovery over the existing guard control socket, and
+streams OpenAI SSE back to the fork. Each launch rotates the persisted request
+identity. On 429 with an active guard the proxy rotates identity and IP right
+away (`mode: "warp"` for the first hops, `mode: "gate"` after `gateAfter`),
+updates the footer status file, and stops after `maxRotationsPerTurn` (default
+4) or `limitBudgetMs` with a clear message. On ENETUNREACH and other tunnel
+errors it calls the guard check/recreate path at most `maxNetworkRecoveries`
+times (default 2), then stops with a clear message. Headers are sent
+immediately with an initial `: embercode connected` comment and periodic
+`: keepalive` comments (every 10 s) while a rotation or restore is pending;
+every upstream text/reasoning delta is written and flushed as soon as it
+arrives. Terminal gateway errors are sent as a non-retryable SSE error event
+(`type: "invalid_request_error"`, `code: "embercode_gateway_failed"`) so the
+fork shows the message instead of its own retry loop; a 429 or error after
+content has started ends the stream the same way without duplicating the
+partial answer. `/v1/models` returns the EmberCode free list. Relaunches
+compare the new egress IP with `~/.embercode/last-egress.json`: if WARP reused
+the same address, the CLI tries a rotation first and otherwise writes a clear
+same-IP notice to the footer.
 
 The launcher and guard use Ctrl+C carefully: the launcher ignores SIGINT while
 waiting for the helper, the helper aborts startup on SIGINT only before the CLI
@@ -160,8 +171,8 @@ twice. The guard, provider and tool layers are unchanged.
 1. The agent sends `POST /inference/openai/v1/chat/completions` (SSE) with `User-Agent: opencode/<version>`, `x-opencode-client: opencode`, session/project ids and **no** Authorization.
 2. The stream is parsed as SSE: `delta.reasoning_content`, `delta.content`, `delta.tool_calls`.
 3. Tools run locally (only `bash` asks for permission); results go back as `role: tool`.
-4. On 429 / `FreeUsageLimitError`: the CLI asks the helper for a rotation on the control socket; the helper registers a new WARP identity, rebuilds the tunnel and answers; the CLI verifies the new egress IP differs from the home IP; the step is retried, up to `maxRotationsPerTurn` (default 5). After `gateAfter` hops (default 2) the rotation asks for the VPN Gate exit instead: the helper opens up to 4 OpenVPN tunnels to different public VPN Gate servers at the same time, keeps the first that completes the handshake, moves its tun device into the namespace and applies the pushed `ifconfig`; the losers are stopped. If no server opens in time the helper puts WARP back, so the guard is never left without a network.
-5. If rotation cannot recover and a fallback provider is configured, the request goes there.
+4. On 429 / `FreeUsageLimitError`: the gateway proxy rotates identity and asks the helper for a new exit IP on the control socket; the helper registers a new WARP identity, waits for link+route, probes egress and answers; the CLI verifies the new egress IP differs from the home IP and from the old IP. Steps retry up to `maxRotationsPerTurn` (default 4) or the time budget, then the turn stops with a clear error. After `gateAfter` hops (default 2) the rotation asks for the VPN Gate exit instead: the helper opens up to 4 OpenVPN tunnels to different public VPN Gate servers at the same time, keeps the first that completes the handshake, moves its tun device into the namespace, applies the pushed `ifconfig` and waits for connectivity before answering. If no server opens in time the helper puts WARP back. Same-IP WARP answers switch to VPN Gate early; persistent 429s never loop silently.
+5. On ENETUNREACH or another tunnel failure: the proxy asks the helper's `check` command to verify interface, route and a short connectivity probe; if missing, the helper recreates the tunnel. The proxy retries at most `maxNetworkRecoveries` times (default 2), then ends with a readable error. If rotation cannot recover and a fallback provider is configured, the request goes there.
 6. When the model answers with no tool calls, the turn ends.
 
 ## Arch Linux notes
@@ -172,7 +183,7 @@ twice. The guard, provider and tool layers are unchanged.
 
 ## Tests
 
-- `npm test` (Node test runner, `test/*.test.mjs`): gateway proxy (env/Auto JB, quick retry, incremental SSE flush, keepalive during rotation, mid-stream 429 error, tool calls, fork config), fork patch checks (including guard footer status), Ctrl+C signal semantics, guard helper exit codes, legacy TUI render tests, /title and /update tests (`test/tui-title-update.test.mjs`, `test/updater.test.mjs` with a local tarball server and injected commands), official OpenCode system prompt and env block, file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
+- `npm test` (Node test runner, `test/*.test.mjs`): gateway proxy (env/Auto JB, 429 WARP->VPN Gate rotation and hard cap, ENETUNREACH bounded recovery, incremental SSE flush, keepalive during rotation, mid-stream 429 error, tool calls, fork config), fresh per-launch identity, fork patch checks (including live guard footer status), Ctrl+C signal semantics, guard helper exit codes, legacy TUI render tests, /title and /update tests (`test/tui-title-update.test.mjs`, `test/updater.test.mjs` with a local tarball server and injected commands), official OpenCode system prompt and env block, file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
 - CI `.github/workflows/ci.yml` runs syntax checks and the tests on Node 20 and 22 on every push and pull request.
 - `embercode doctor --net`: real tunnel test (only on a machine with `ip`, `wg`, `sudo`). CI does not cover a full namespace + WireGuard run.
 
