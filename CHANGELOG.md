@@ -1,3 +1,46 @@
+## 0.5.0 - 2026-12-22
+
+The TUI is now a real fork of the official OpenCode v2.6.4 TUI
+(`anomalyco/opencode` tag v2.6.4, TypeScript/Solid on OpenTUI) instead of a
+hand-written Node clone. Every official behaviour comes from the upstream
+source: `ctrl+x` leader keys, `/` completion that always works, full command
+palette, sessions, tabs, themes, dialogs, `/help`, `/exit` and all other
+OpenCode commands and menus.
+
+- `fork/patches/0001-embercode-fork.patch`: minimal patch on top of upstream
+  v2.6.4.
+  - `/title` (slash command `session.title`): regenerates the session title
+    from the conversation with the official title generator; on an empty
+    session it shows `session is empty: send a message first` and calls no
+    model.
+  - `/update`: the updater now checks
+    `https://raw.githubusercontent.com/Tronko104/embercode/main/VERSION`,
+    shows `/update per installare EmberCode vX` in the home screen only when
+    the remote version is newer, and installs EmberCode from the
+    `main.tar.gz` tarball by running `scripts/install.sh`; the root helper is
+    re-run with `sudo` only when its `FILES` changed. Never updates OpenCode.
+  - Branding: EmberCode window title, update dialog and update command.
+- `lib/gateway-proxy.mjs`: local OpenAI-compatible gateway proxy in front of
+  the fork. It sends every request to the EmberCode free gateway with the
+  official headers, the EmberCode `<env>` block, Auto JB when enabled,
+  per-request identity, quick retry and WARP -> VPN Gate rotation through the
+  existing guard control socket (fallback provider supported).
+- `lib/cli.mjs`: `embercode` inside the guard starts the local proxy and runs
+  the fork binary in a PTY with a generated provider config (models from the
+  EmberCode free list, `embercode` provider, isolated XDG data folders).
+  `run`, `models`, `hop`, `doctor` and the guard are unchanged.
+- `scripts/build-fork.sh`: builds the fork binary from the official OpenCode
+  v2.6.4 source plus the patch (Bun 1.4.4, single binary). The build was
+  executed in the cloud: binary v0.5.0, 239 MB.
+- `scripts/install.sh`: installs the fork binary in
+  `~/.local/share/embercode/fork/bin/embercode` (from `EMBERCODE_FORK_BIN`,
+  an existing `fork/bin/embercode`, or by building with
+  `scripts/build-fork.sh`). `scripts/install-online.sh` is unchanged.
+- Guard, WARP/VPN Gate, rotation, prompt and tools are not changed.
+- Tests: new `test/gateway-proxy.test.mjs` (env block and Auto JB, quick retry
+  on 429, proxy streaming, tool calls, fork config, fork patch checks).
+  Existing TUI clone tests stay for the legacy modules: 98 tests.
+
 # Changelog
 
 ## 0.4.3 - 2026-12-22
