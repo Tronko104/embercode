@@ -37,6 +37,11 @@ if [ -f "$EXTRA_PATCH" ] && ! grep -q "EmberCode: auto-submit --prompt" "$SRC/pa
   echo "-> applico la patch EmberCode autosubmit..." >&2
   (cd "$SRC" && patch -p1 --forward < "$EXTRA_PATCH")
 fi
+CLIPBOARD_PATCH="$DIR/fork/patches/0003-linux-clipboard.patch"
+if [ -f "$CLIPBOARD_PATCH" ] && ! grep -q "Linux fallback: the OpenTUI host clipboard" "$SRC/packages/tui/src/clipboard.ts"; then
+  echo "-> applico la patch EmberCode clipboard linux..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$CLIPBOARD_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in

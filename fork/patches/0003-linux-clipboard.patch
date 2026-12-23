@@ -1,0 +1,132 @@
+diff -ruN a/packages/tui/src/clipboard.ts b/packages/tui/src/clipboard.ts
+--- a/packages/tui/src/clipboard.ts	2026-12-18 10:27:42.000000000 +0000
++++ b/packages/tui/src/clipboard.ts	2026-12-23 13:24:55.716326666 +0000
+@@ -1,3 +1,4 @@
++import { spawn } from "node:child_process"
+ import {
+   createClipboard,
+   createHostClipboard,
+@@ -10,6 +11,112 @@
+ 
+ export type OwnedClipboardService = Required<ClipboardService> & Readonly<{ dispose(): Promise<void> }>
+ 
++function runClipboardCommand(command: string, args: string[], timeoutMs = 2000): Promise<Buffer | undefined> {
++  return new Promise((resolve) => {
++    let settled = false
++    let timer: ReturnType<typeof setTimeout> | undefined
++    const done = (value: Buffer | undefined) => {
++      if (settled) return
++      settled = true
++      if (timer) clearTimeout(timer)
++      resolve(value)
++    }
++    let child: ReturnType<typeof spawn>
++    try {
++      child = spawn(command, args, { stdio: ["ignore", "pipe", "ignore"] })
++    } catch {
++      resolve(undefined)
++      return
++    }
++    const chunks: Buffer[] = []
++    let size = 0
++    timer = setTimeout(() => {
++      try {
++        child.kill("SIGKILL")
++      } catch {}
++      done(undefined)
++    }, timeoutMs)
++    child.on("error", () => done(undefined))
++    child.stdout?.on("data", (chunk: Buffer) => {
++      size += chunk.length
++      if (size > 64 * 1024 * 1024) {
++        try {
++          child.kill("SIGKILL")
++        } catch {}
++        done(undefined)
++        return
++      }
++      chunks.push(chunk)
++    })
++    child.on("close", (code) => {
++      if (code !== 0) return done(undefined)
++      done(Buffer.concat(chunks))
++    })
++  })
++}
++
++// Linux fallback: the OpenTUI host clipboard does not read the system clipboard
++// on Linux. Use wl-paste (Wayland), xclip/xsel (X11) so Ctrl+V can paste images
++// and text from the desktop clipboard.
++async function readLinuxClipboard(): Promise<ClipboardContent | undefined> {
++  if (process.env.WAYLAND_DISPLAY) {
++    const typesRaw = await runClipboardCommand("wl-paste", ["--list-types"])
++    if (typesRaw) {
++      const types = typesRaw
++        .toString("utf8")
++        .split(/\r?\n/)
++        .map((t) => t.trim())
++        .filter(Boolean)
++      const png = types.includes("image/png")
++        ? "image/png"
++        : types.find((t) => t.startsWith("image/") && t !== "image/svg+xml")
++      if (png) {
++        const data = await runClipboardCommand("wl-paste", ["--no-newline", "--type", png])
++        if (data && data.length > 0) return { data: data.toString("base64"), mime: png }
++      }
++      const textType = types.includes("text/plain;charset=utf-8")
++        ? "text/plain;charset=utf-8"
++        : types.find((t) => t === "text/plain")
++      if (textType) {
++        const data = await runClipboardCommand("wl-paste", ["--no-newline", "--type", textType])
++        if (data && data.length > 0) {
++          const text = decodePasteBytes(data)
++          if (text.length > 0) return { data: text, mime: "text/plain" }
++        }
++      }
++      return undefined
++    }
++  }
++  const targetsRaw = await runClipboardCommand("xclip", ["-selection", "clipboard", "-t", "TARGETS", "-o"])
++  if (targetsRaw) {
++    const targets = targetsRaw
++      .toString("utf8")
++      .split(/\r?\n/)
++      .map((t) => t.trim())
++      .filter(Boolean)
++    if (targets.includes("image/png")) {
++      const data = await runClipboardCommand("xclip", ["-selection", "clipboard", "-t", "image/png", "-o"])
++      if (data && data.length > 0) return { data: data.toString("base64"), mime: "image/png" }
++    }
++    if (targets.some((t) => t === "UTF8_STRING" || t === "text/plain" || t === "text/plain;charset=utf-8" || t === "STRING")) {
++      const data =
++        (await runClipboardCommand("xclip", ["-selection", "clipboard", "-t", "UTF8_STRING", "-o"])) ??
++        (await runClipboardCommand("xclip", ["-selection", "clipboard", "-o"]))
++      if (data && data.length > 0) {
++        const text = decodePasteBytes(data)
++        if (text.length > 0) return { data: text, mime: "text/plain" }
++      }
++    }
++    return undefined
++  }
++  const xsel = await runClipboardCommand("xsel", ["--clipboard"])
++  if (xsel && xsel.length > 0) {
++    const text = decodePasteBytes(xsel)
++    if (text.length > 0) return { data: text, mime: "text/plain" }
++  }
++  return undefined
++}
++
+ export function createTuiClipboard(renderer: RendererClipboardBoundary): OwnedClipboardService {
+   return createClipboardAdapter(
+     createClipboard({
+@@ -22,6 +129,10 @@
+ export function createClipboardAdapter(clipboard: CoreClipboardService): OwnedClipboardService {
+   return {
+     async read(): Promise<ClipboardContent | undefined> {
++      if (process.platform === "linux") {
++        const native = await readLinuxClipboard()
++        if (native) return native
++      }
+       const result = await clipboard.read({
+         preferredTypes: ["image/png", "text/plain"],
+         selection: "clipboard",
