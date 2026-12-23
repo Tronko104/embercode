@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - VERSION
-      - fork/patches/0001-embercode-fork.patch
       - scripts/build-fork.sh
   workflow_dispatch:
 
