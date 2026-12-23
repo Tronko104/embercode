@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Build the EmberCode TUI fork: official OpenCode v2.6.4 source + our patch.
+# Patches applied in order: 0001 fork, 0002 autosubmit, 0003 flatten,
+# 0004 clipboard env, 0005 wordmark.
 # Usage: scripts/build-fork.sh [output-binary]
 # Environment:
 #   EMBERCODE_OPENCODE_SRC  reuse an existing OpenCode v2.6.4 checkout
