@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # Build the EmberCode TUI fork: official OpenCode v2.6.4 source + our patch.
-# Patches applied in order: 0001 fork, 0002 autosubmit, 0003 flatten,
-# 0004 clipboard env, 0005 wordmark.
 # Usage: scripts/build-fork.sh [output-binary]
 # Environment:
 #   EMBERCODE_OPENCODE_SRC  reuse an existing OpenCode v2.6.4 checkout
@@ -53,6 +51,11 @@ WORDMARK_PATCH="$DIR/fork/patches/0005-wordmark.patch"
 if [ -f "$WORDMARK_PATCH" ] && ! grep -q "████ █████ ████" "$SRC/packages/tui/src/logo.ts"; then
   echo "-> applico la patch EmberCode wordmark..." >&2
   (cd "$SRC" && patch -p1 --forward < "$WORDMARK_PATCH")
+fi
+UPDATE_PATCH="$DIR/fork/patches/0006-update-ready.patch"
+if [ -f "$UPDATE_PATCH" ] && ! grep -q "function releaseReady" "$SRC/packages/cli/src/services/updater.ts"; then
+  echo "-> applico la patch EmberCode update ready..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$UPDATE_PATCH")
 fi
 
 ARCH="$(uname -m)"

@@ -1,0 +1,58 @@
+diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/updater.ts
+--- a/packages/cli/src/services/updater.ts
++++ b/packages/cli/src/services/updater.ts
+@@ -139,6 +139,31 @@
+   return b.prerelease.join(".") > a.prerelease.join(".")
+ }
+ 
++// The update notice is offered only when the release can really be installed:
++// archive, binary and its checksum must all be downloadable.
++function releaseReady(version: string) {
++  const urls = [
++    `https://github.com/Tronko104/embercode/releases/download/v${version}/embercode-linux-x64`,
++    `https://github.com/Tronko104/embercode/releases/download/v${version}/embercode-linux-x64.sha256`,
++    `https://github.com/Tronko104/embercode/archive/refs/tags/v${version}.tar.gz`,
++  ]
++  return Effect.tryPromise({
++    try: async (signal) => {
++      for (const url of urls) {
++        const res = await fetch(url, {
++          method: "HEAD",
++          redirect: "follow",
++          headers: { "user-agent": "embercode" },
++          signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
++        })
++        if (!res.ok) return false
++      }
++      return true
++    },
++    catch: () => false,
++  }).pipe(Effect.catchAll(() => Effect.succeed(false)))
++}
++
+ export function decodePolicy(text: string): Policy | undefined {
+   // The CLI only projects this host-level preference instead of initializing
+   // the location-scoped server configuration graph.
+@@ -664,6 +689,10 @@
+       yield* Effect.logInfo("update check done", { action: "up-to-date" })
+       return undefined
+     }
++    if (!(yield* releaseReady(version))) {
++      yield* Effect.logInfo("update check done", { action: "release-not-ready", version })
++      return undefined
++    }
+     const next = action(current, version, policy)
+     if (next === "none") {
+       yield* Effect.logInfo("update check done", { action: "up-to-date" })
+diff --git a/packages/tui/src/context/update-notification.tsx b/packages/tui/src/context/update-notification.tsx
+--- a/packages/tui/src/context/update-notification.tsx
++++ b/packages/tui/src/context/update-notification.tsx
+@@ -62,6 +62,8 @@
+       const current = notification()
+       if (!current) return
+       setNotification(undefined)
++      // A failed install is not a dismissal: the notice comes back next time.
++      if (state()?.type === "failed") return
+       // Only interactions with the automatic notification update its history.
+       void markNotification((draft) => {
+         draft.versions = [...draft.versions, `${current.source}:${current.version}`].slice(-100)
