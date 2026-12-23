@@ -143,3 +143,19 @@ test("control rotate tor refuses clearly when Tor is unavailable", async () => {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("probeGatewayQuota sends the bare model id without the opencode/ prefix", async () => {
+  let sent = null
+  const fetchImpl = async (url, init) => {
+    sent = JSON.parse(init.body)
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "application/json" },
+      json: async () => ({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] })
+    }
+  }
+  const ok = await probeGatewayQuota({ fetchImpl, baseURL: "http://test.local", model: "opencode/deepseek-v4.1-flash-free" })
+  assert.equal(ok.ok, true)
+  assert.equal(sent.model, "deepseek-v4.1-flash-free")
+})
