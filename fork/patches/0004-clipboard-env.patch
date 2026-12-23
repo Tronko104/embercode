@@ -1,0 +1,151 @@
+diff -ruN a/packages/tui/src/clipboard.ts b/packages/tui/src/clipboard.ts
+--- a/packages/tui/src/clipboard.ts	2026-12-23 13:44:44.815724079 +0000
++++ b/packages/tui/src/clipboard.ts	2026-12-23 13:44:44.836202064 +0000
+@@ -1,4 +1,6 @@
+ import { spawn } from "node:child_process"
++import fs from "node:fs"
++import path from "node:path"
+ import {
+   createClipboard,
+   createHostClipboard,
+@@ -11,7 +13,12 @@
+ 
+ export type OwnedClipboardService = Required<ClipboardService> & Readonly<{ dispose(): Promise<void> }>
+ 
+-function runClipboardCommand(command: string, args: string[], timeoutMs = 2000): Promise<Buffer | undefined> {
++function runClipboardCommand(
++  command: string,
++  args: string[],
++  timeoutMs = 2000,
++  extraEnv?: Record<string, string>,
++): Promise<Buffer | undefined> {
+   return new Promise((resolve) => {
+     let settled = false
+     let timer: ReturnType<typeof setTimeout> | undefined
+@@ -23,7 +30,10 @@
+     }
+     let child: ReturnType<typeof spawn>
+     try {
+-      child = spawn(command, args, { stdio: ["ignore", "pipe", "ignore"] })
++      child = spawn(command, args, {
++        stdio: ["ignore", "pipe", "ignore"],
++        env: extraEnv ? { ...process.env, ...extraEnv } : undefined,
++      })
+     } catch {
+       resolve(undefined)
+       return
+@@ -55,12 +65,56 @@
+   })
+ }
+ 
++// The guard starts the TUI with a clean environment, so WAYLAND_DISPLAY and
++// DISPLAY may be missing even though the sockets are available in
++// XDG_RUNTIME_DIR / /tmp/.X11-unix. Detect them directly.
++function detectWaylandDisplay(): string {
++  if (process.env.WAYLAND_DISPLAY) return process.env.WAYLAND_DISPLAY
++  const runtime = process.env.XDG_RUNTIME_DIR
++  if (!runtime) return ""
++  try {
++    for (const name of fs.readdirSync(runtime)) {
++      if (!/^wayland-\d+$/.test(name)) continue
++      try {
++        if (fs.statSync(path.join(runtime, name)).isSocket()) return name
++      } catch {}
++    }
++  } catch {}
++  return ""
++}
++
++function detectX11(): { display: string; xauthority?: string } {
++  let display = process.env.DISPLAY || ""
++  if (!display) {
++    try {
++      for (const name of fs.readdirSync("/tmp/.X11-unix")) {
++        const match = /^X(\d+)$/.exec(name)
++        if (match) {
++          display = `:${match[1]}`
++          break
++        }
++      }
++    } catch {}
++  }
++  let xauthority = process.env.XAUTHORITY
++  if (!xauthority && process.env.XDG_RUNTIME_DIR) {
++    try {
++      const found = fs.readdirSync(process.env.XDG_RUNTIME_DIR).find((name) => name.startsWith("xauth_"))
++      if (found) xauthority = path.join(process.env.XDG_RUNTIME_DIR, found)
++    } catch {}
++  }
++  return { display, xauthority }
++}
++
+ // Linux fallback: the OpenTUI host clipboard does not read the system clipboard
+ // on Linux. Use wl-paste (Wayland), xclip/xsel (X11) so Ctrl+V can paste images
+ // and text from the desktop clipboard.
+ async function readLinuxClipboard(): Promise<ClipboardContent | undefined> {
+-  if (process.env.WAYLAND_DISPLAY) {
+-    const typesRaw = await runClipboardCommand("wl-paste", ["--list-types"])
++  const waylandDisplay = detectWaylandDisplay()
++  if (waylandDisplay) {
++    const waylandEnv: Record<string, string> = { WAYLAND_DISPLAY: waylandDisplay }
++    if (process.env.XDG_RUNTIME_DIR) waylandEnv.XDG_RUNTIME_DIR = process.env.XDG_RUNTIME_DIR
++    const typesRaw = await runClipboardCommand("wl-paste", ["--list-types"], 2000, waylandEnv)
+     if (typesRaw) {
+       const types = typesRaw
+         .toString("utf8")
+@@ -71,14 +125,14 @@
+         ? "image/png"
+         : types.find((t) => t.startsWith("image/") && t !== "image/svg+xml")
+       if (png) {
+-        const data = await runClipboardCommand("wl-paste", ["--no-newline", "--type", png])
++        const data = await runClipboardCommand("wl-paste", ["--no-newline", "--type", png], 2000, waylandEnv)
+         if (data && data.length > 0) return { data: data.toString("base64"), mime: png }
+       }
+       const textType = types.includes("text/plain;charset=utf-8")
+         ? "text/plain;charset=utf-8"
+         : types.find((t) => t === "text/plain")
+       if (textType) {
+-        const data = await runClipboardCommand("wl-paste", ["--no-newline", "--type", textType])
++        const data = await runClipboardCommand("wl-paste", ["--no-newline", "--type", textType], 2000, waylandEnv)
+         if (data && data.length > 0) {
+           const text = decodePasteBytes(data)
+           if (text.length > 0) return { data: text, mime: "text/plain" }
+@@ -87,7 +141,11 @@
+       return undefined
+     }
+   }
+-  const targetsRaw = await runClipboardCommand("xclip", ["-selection", "clipboard", "-t", "TARGETS", "-o"])
++  const x11 = detectX11()
++  const x11Env: Record<string, string> | undefined = x11.display
++    ? { DISPLAY: x11.display, ...(x11.xauthority ? { XAUTHORITY: x11.xauthority } : {}) }
++    : undefined
++  const targetsRaw = await runClipboardCommand("xclip", ["-selection", "clipboard", "-t", "TARGETS", "-o"], 2000, x11Env)
+   if (targetsRaw) {
+     const targets = targetsRaw
+       .toString("utf8")
+@@ -95,13 +153,13 @@
+       .map((t) => t.trim())
+       .filter(Boolean)
+     if (targets.includes("image/png")) {
+-      const data = await runClipboardCommand("xclip", ["-selection", "clipboard", "-t", "image/png", "-o"])
++      const data = await runClipboardCommand("xclip", ["-selection", "clipboard", "-t", "image/png", "-o"], 2000, x11Env)
+       if (data && data.length > 0) return { data: data.toString("base64"), mime: "image/png" }
+     }
+     if (targets.some((t) => t === "UTF8_STRING" || t === "text/plain" || t === "text/plain;charset=utf-8" || t === "STRING")) {
+       const data =
+-        (await runClipboardCommand("xclip", ["-selection", "clipboard", "-t", "UTF8_STRING", "-o"])) ??
+-        (await runClipboardCommand("xclip", ["-selection", "clipboard", "-o"]))
++        (await runClipboardCommand("xclip", ["-selection", "clipboard", "-t", "UTF8_STRING", "-o"], 2000, x11Env)) ??
++        (await runClipboardCommand("xclip", ["-selection", "clipboard", "-o"], 2000, x11Env))
+       if (data && data.length > 0) {
+         const text = decodePasteBytes(data)
+         if (text.length > 0) return { data: text, mime: "text/plain" }
+@@ -109,7 +167,7 @@
+     }
+     return undefined
+   }
+-  const xsel = await runClipboardCommand("xsel", ["--clipboard"])
++  const xsel = await runClipboardCommand("xsel", ["--clipboard"], 2000, x11Env)
+   if (xsel && xsel.length > 0) {
+     const text = decodePasteBytes(xsel)
+     if (text.length > 0) return { data: text, mime: "text/plain" }

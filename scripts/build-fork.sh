@@ -42,6 +42,11 @@ if [ -f "$CLIPBOARD_PATCH" ] && ! grep -q "Linux fallback: the OpenTUI host clip
   echo "-> applico la patch EmberCode clipboard linux..." >&2
   (cd "$SRC" && patch -p1 --forward < "$CLIPBOARD_PATCH")
 fi
+CLIPBOARD_ENV_PATCH="$DIR/fork/patches/0004-clipboard-env.patch"
+if [ -f "$CLIPBOARD_ENV_PATCH" ] && ! grep -q "detectWaylandDisplay" "$SRC/packages/tui/src/clipboard.ts"; then
+  echo "-> applico la patch EmberCode clipboard env..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$CLIPBOARD_ENV_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in
