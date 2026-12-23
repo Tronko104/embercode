@@ -1,3 +1,59 @@
+## 0.5.18 - 2026-12-23
+
+- Free quota exhausted: the guard now checks the free quota with a minimal
+  gateway probe inside each candidate exit before reopening the TUI. It only
+  reopens with `continue` on the first exit that answers ok; TUI restarts no
+  longer happen on every IP change.
+- VPN Gate rotation now tries candidates in parallel batches (20, then 50, then
+  up to 200 at once), keeping the first handshake that completes and passes the
+  quota probe. Countries refused for the model are skipped automatically.
+- Tor is available as a fallback exit (transparent proxy inside the namespace
+  with nftables leak protection, new circuit per rotation via control port)
+  after VPN Gate has no more working exits. Tries Tor at startup too if WARP
+  and VPN Gate fail.
+
+## 0.5.17 - 2026-12-23
+
+- MCP/Composio OAuth login from the TUI: closing the dialog no longer cancels
+  the pending attempt and its loopback callback server, so the browser can
+  finish the redirect instead of getting `ERR_CONNECTION_REFUSED`. A failed
+  status poll retries with backoff until the attempt expires (10 minutes)
+  instead of closing the dialog on the first error.
+- `ctrl+x s` opens the session list; MCP status moved to `ctrl+x z`.
+
+## 0.5.16 - 2026-12-23
+
+- Fix `/update` failing with `sudo: .../scripts/install-root-helper.sh: comando
+  non trovato`: the extracted update scripts are not executable, and `/tmp`
+  can be mounted noexec. The updater now makes the helper script executable and
+  runs it with `bash` under sudo, so the root helper update succeeds and the
+  new version is installed.
+- `ctrl+x` then `s` now opens the session list (like `ctrl+x l`). The MCP
+  status dialog moved to `ctrl+x z` (`/status` still works too).
+
+## 0.5.15 - 2026-12-23
+
+- Finish sound: when the agent finishes a turn EmberCode plays the same sound
+  as OpenCode desktop (`staplebops-01`, the `agent` finish sound). Builtin
+  attention sounds are enabled by default (`attention.sound` now defaults to
+  true, volume 0.4).
+- Country refusal during auto-recovery: if the rotated exit IP is in a country
+  where the free model is not available ("not available in your country"), the
+  guard no longer stalls with the error. The watchdog recognises the refusal
+  in the OpenCode log, changes the VPN Gate exit again skipping the countries
+  that were refused, and reopens the session with `continue` on its own. No
+  `/exit` needed.
+
+## 0.5.14 - 2026-12-23
+
+- `/update` notice: the home-screen `/update` prompt now appears only when the
+  release is really installable. Before offering it, the updater checks that
+  the release binary, its `.sha256` and the tag archive all answer OK; while a
+  release is still building (or broken) no notice is shown.
+- Failed update: a failed install no longer counts as a dismissal. The
+  `/update` notice comes back on the next start instead of disappearing until
+  a new version is published.
+
 ## 0.5.13 - 2026-12-23
 
 - Home wordmark: `embercode` now uses the new block wordmark, a clone of the
