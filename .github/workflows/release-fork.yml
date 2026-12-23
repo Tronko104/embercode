@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - VERSION
+      - fork/patches/0001-embercode-fork.patch
+      - fork/patches/0005-wordmark.patch
       - scripts/build-fork.sh
   workflow_dispatch:
 
