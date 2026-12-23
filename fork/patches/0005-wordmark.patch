@@ -1,0 +1,56 @@
+diff --git a/packages/tui/src/component/logo.tsx b/packages/tui/src/component/logo.tsx
+--- a/packages/tui/src/component/logo.tsx
++++ b/packages/tui/src/component/logo.tsx
+@@ -56,13 +56,15 @@
+ 
+   return (
+     <box>
+-      {dimensions().height < 12 ? null : dimensions().width < 22 ? (
+-        <text fg={theme.text.base} attributes={TextAttributes.BOLD} selectable={false}>
+-          embercode
+-        </text>
+-      ) : dimensions().width < totalWidth + 4 ? (
++      {dimensions().height < 16
++        ? null
++        : dimensions().width < 22 || (dimensions().width < totalWidth + 4 && dimensions().height < 22) ? (
++          <text fg={theme.text.base} attributes={TextAttributes.BOLD} selectable={false}>
++            embercode
++          </text>
++        ) : dimensions().width < totalWidth + 4 ? (
+         <>
+-          <For each={logo.left.slice(1)}>
++          <For each={logo.left}>
+             {(line) => <box flexDirection="row">{renderLine(line, theme.text.muted, false)}</box>}
+           </For>
+           <For each={logo.right}>
+diff --git a/packages/tui/src/logo.ts b/packages/tui/src/logo.ts
+--- a/packages/tui/src/logo.ts
++++ b/packages/tui/src/logo.ts
+@@ -1,11 +1,22 @@
+ export const logo = {
+   left: [
+-    "           ▄            ",
+-    "█▀▀█ █▀█▀█ █▀▀█ █▀▀█ █▀▀",
+-    "█^^^ █_█_█ █__█ █^^^ █__",
+-    "▀▀▀▀ ▀▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀",
++    "           █             ",
++    "████ █████ ████ ████ ████",
++    "█  █ █ █ █ █  █ █  █ █  █",
++    "████ █ █ █ █__█ ████ █   ",
++    "█___ █_█_█ █__█ █___ █__ ",
++    "████ █_█_█ ████ ████ █__ ",
++    "                         ",
++  ],
++  right: [
++    "                   ",
++    "████ ████ ████ ████",
++    "█    █  █ █  █ █  █",
++    "█___ █__█ █__█ ████",
++    "█___ █__█ █__█ █___",
++    "████ ████ ████ ████",
++    "                   ",
+   ],
+-  right: ["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█", "█___ █__█ █__█ █^^^", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"],
+ }
+ 
+ export const go = {
