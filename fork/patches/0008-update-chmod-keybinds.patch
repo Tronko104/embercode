@@ -1,0 +1,39 @@
+--- a/packages/cli/src/services/updater.ts
++++ b/packages/cli/src/services/updater.ts
+@@ -726,6 +726,7 @@
+       `curl -fsSL "https://github.com/Tronko104/embercode/archive/refs/tags/v${version}.tar.gz" | tar -xz -C "$tmp" --strip-components=1`,
+       'if [ "$(tr -d "[:space:]" < "$tmp/VERSION")" != "' + version + '" ]; then echo "embercode: update archive VERSION does not match v' + version + '" >&2; exit 1; fi',
+       'bash "$tmp/scripts/install.sh"',
++      'chmod +x "$tmp/scripts/install-root-helper.sh"',
+       'helper="${EMBERCODE_HELPER_DIR:-/usr/local/libexec/embercode}"',
+       'changed=0',
+       `FILES="$(sed -n 's/^FILES="\\(.*\\)"/\\1/p' "$tmp/scripts/install-root-helper.sh")"`,
+@@ -750,7 +751,7 @@
+       'exit "$status"',
+       'EMBERCODE_ASKPASS',
+       '  chmod 700 "$askpass"',
+-      '  if ! SUDO_ASKPASS="$askpass" sudo -A "$tmp/scripts/install-root-helper.sh"; then',
++      '  if ! SUDO_ASKPASS="$askpass" sudo -A bash "$tmp/scripts/install-root-helper.sh"; then',
+       '    echo "embercode: root helper update cancelled or failed; the previous helper is still installed." >&2',
+       '    exit 1',
+       '  fi',
+--- a/packages/tui/src/config/keybind.ts
++++ b/packages/tui/src/config/keybind.ts
+@@ -100,7 +100,7 @@
+   "terminal.toggle": keybind("<leader>t", "Toggle terminal pane"),
+   "terminal.close": keybind("<leader>up", "Close terminal pane"),
+   "session.toggle.scrollbar": keybind("none", "Toggle session scrollbar"),
+-  "opencode.status": keybind("<leader>s", "View status"),
++  "opencode.status": keybind("<leader>z", "View status"),
+   "opencode.debug": keybind("none", "View debug info"),
+ 
+   "session.export": keybind("<leader>x", "Export session to editor"),
+@@ -108,7 +108,7 @@
+   "session.copy.id": keybind("none", "Copy session ID"),
+   "session.move": keybind("none", "Manage workspaces"),
+   "session.new": keybind("<leader>n", "Create a new session"),
+-  "session.list": keybind("<leader>l", "List all sessions"),
++  "session.list": keybind("<leader>s,<leader>l", "List all sessions"),
+   "open.menu": keybind("ctrl+o", "Open recent sessions and projects"),
+   "session.tab.next": keybind("ctrl+tab,alt+down", "Switch to next open session tab"),
+   "session.tab.previous": keybind("ctrl+shift+tab,alt+up", "Switch to previous open session tab"),

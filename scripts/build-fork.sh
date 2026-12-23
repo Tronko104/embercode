@@ -62,6 +62,11 @@ if [ -f "$SOUND_PATCH" ] && ! grep -q "staplebops-01.mp3" "$SRC/packages/tui/src
   echo "-> applico la patch EmberCode suono fine lavoro..." >&2
   (cd "$SRC" && patch -p1 --forward < "$SOUND_PATCH")
 fi
+KEYBIND_PATCH="$DIR/fork/patches/0008-update-chmod-keybinds.patch"
+if [ -f "$KEYBIND_PATCH" ] && ! grep -q "<leader>s,<leader>l" "$SRC/packages/tui/src/config/keybind.ts"; then
+  echo "-> applico la patch EmberCode update fix + tasti..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$KEYBIND_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in
