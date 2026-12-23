@@ -1,0 +1,113 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import os from "node:os"
+import net from "node:net"
+import path from "node:path"
+import { createControlServer } from "../lib/root-control.mjs"
+
+const me = typeof process.getuid === "function" ? process.getuid() : 0
+const myGid = typeof process.getgid === "function" ? process.getgid() : 0
+
+function request(sock, payload) {
+  return new Promise((resolve) => {
+    const conn = net.createConnection(sock)
+    let buffer = ""
+    conn.on("connect", () => conn.write(JSON.stringify(payload) + "\n"))
+    conn.on("data", (chunk) => {
+      buffer += chunk.toString()
+      if (buffer.includes("\n")) {
+        conn.end()
+        resolve(JSON.parse(buffer.split("\n")[0]))
+      }
+    })
+    conn.on("error", (err) => resolve({ ok: false, error: err.message }))
+  })
+}
+
+test("the control server enforces the token and handles rotate/check", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-ctl-test-"))
+  const socketPath = path.join(dir, "guard.sock")
+  const state = { ip: null, via: "WARP" }
+  let gateCalls = 0
+  const control = await createControlServer({
+    socketPath,
+    token: "secret-token",
+    uid: me,
+    gid: myGid,
+    user: "tester",
+    userHome: dir,
+    home: dir,
+    root: dir,
+    term: "xterm",
+    lang: "C.UTF-8",
+    xdg: "",
+    baselineHostIps: [],
+    state,
+    gateAvailable: true,
+    socketOwnerUid: me,
+    freshTunnel: async () => ({ ip: "198.51.100.7" }),
+    freshGateTunnel: async () => {
+      gateCalls++
+      return { ip: "198.51.100.8" }
+    },
+    checkTunnel: async () => "198.51.100.7"
+  })
+  try {
+    const bad = await request(socketPath, { cmd: "check", token: "wrong" })
+    assert.equal(bad.ok, false)
+    assert.match(bad.error, /authentication failed/)
+    const unknown = await request(socketPath, { cmd: "nope", token: "secret-token" })
+    assert.equal(unknown.ok, false)
+    assert.match(unknown.error, /unknown command/)
+    const warp = await request(socketPath, { cmd: "rotate", mode: "warp", token: "secret-token" })
+    assert.equal(warp.ok, true)
+    assert.equal(warp.ip, "198.51.100.7")
+    assert.equal(warp.via, "WARP")
+    assert.equal(state.ip, "198.51.100.7")
+    const gate = await request(socketPath, { cmd: "rotate", mode: "gate", token: "secret-token" })
+    assert.equal(gate.ok, true)
+    assert.equal(gate.ip, "198.51.100.8")
+    assert.equal(gate.via, "VPN Gate")
+    assert.equal(gateCalls, 1)
+    const check = await request(socketPath, { cmd: "check", token: "secret-token" })
+    assert.equal(check.ok, true)
+    assert.equal(check.ip, "198.51.100.7")
+  } finally {
+    await new Promise((resolve) => control.server.close(resolve))
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the control server reports VPN Gate as unavailable when openvpn is missing", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-ctl-test-"))
+  const socketPath = path.join(dir, "guard.sock")
+  const control = await createControlServer({
+    socketPath,
+    token: "t",
+    uid: me,
+    gid: myGid,
+    user: "tester",
+    userHome: dir,
+    home: dir,
+    root: dir,
+    term: "xterm",
+    lang: "C.UTF-8",
+    xdg: "",
+    baselineHostIps: [],
+    state: { ip: null, via: "WARP" },
+    gateAvailable: false,
+    socketOwnerUid: me,
+    freshTunnel: async () => ({ ip: "198.51.100.9" }),
+    freshGateTunnel: async () => ({ ip: "198.51.100.10" }),
+    checkTunnel: async () => "198.51.100.9"
+  })
+  try {
+    const res = await request(socketPath, { cmd: "rotate", mode: "gate", token: "t" })
+    assert.equal(res.ok, false)
+    assert.match(res.error, /not available/i)
+  } finally {
+    await new Promise((resolve) => control.server.close(resolve))
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

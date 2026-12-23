@@ -1,11 +1,11 @@
 diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/updater.ts
+index 0c38bab..457a7f7 100644
 --- a/packages/cli/src/services/updater.ts
 +++ b/packages/cli/src/services/updater.ts
-@@ -123,6 +123,21 @@
- }
+@@ -124,6 +124,21 @@ export interface Interface {
  
  export class Service extends Context.Service<Service, Interface>()("@opencode/cli/Updater") {}
-+
+ 
 +function isNewerVersion(current: string, latest: string) {
 +  const a = parseReleaseVersion(current)
 +  const b = parseReleaseVersion(latest)
@@ -20,10 +20,11 @@ diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/up
 +  if (b.prerelease.length === 0) return true
 +  return b.prerelease.join(".") > a.prerelease.join(".")
 +}
- 
++
  export function decodePolicy(text: string): Policy | undefined {
    // The CLI only projects this host-level preference instead of initializing
-@@ -208,10 +223,14 @@
+   // the location-scoped server configuration graph.
+@@ -208,10 +223,14 @@ const make = Effect.gen(function* () {
    const exec = Effect.fnUntraced(function* (command: string[], timeout: Duration.Input = "30 seconds") {
      // The prefix's npm and the package's postinstall run `node` from PATH, which may be missing or belong to another
      // Node install, so put the prefix's own node first.
@@ -41,7 +42,7 @@ diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/up
      return yield* appProcess
        .run(ChildProcess.make(command[0], command.slice(1), options), {
          timeout,
-@@ -304,7 +323,7 @@
+@@ -304,7 +323,7 @@ const make = Effect.gen(function* () {
        command,
        run: retaining(
          method,
@@ -50,7 +51,7 @@ diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/up
            Effect.flatMap((result) => (result.code === 0 ? Effect.void : Effect.fail(new Error(resultDetail(result))))),
          ),
          global.tmp,
-@@ -398,12 +417,28 @@
+@@ -398,12 +417,28 @@ const make = Effect.gen(function* () {
      return version
    })
  
@@ -85,7 +86,7 @@ diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/up
  
    const managedError = (owner: { name: string; command: string }, target: string) =>
      new UpgradeError({
-@@ -463,7 +498,7 @@
+@@ -463,7 +498,7 @@ const make = Effect.gen(function* () {
          },
          cause === undefined ? undefined : { cause },
        )
@@ -94,7 +95,7 @@ diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/up
        Effect.flatMap((result) =>
          result.code === 0 ? Effect.succeed(result) : Effect.fail(failure(resultDetail(result))),
        ),
-@@ -625,6 +660,10 @@
+@@ -625,6 +660,10 @@ const make = Effect.gen(function* () {
        current,
        latest: version,
      })
@@ -105,7 +106,7 @@ diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/up
      const next = action(current, version, policy)
      if (next === "none") {
        yield* Effect.logInfo("update check done", { action: "up-to-date" })
-@@ -648,43 +687,57 @@
+@@ -648,43 +687,58 @@ const make = Effect.gen(function* () {
    })
  
    const apply = Effect.fn("cli.updater.apply")(function* (version: string) {
@@ -125,7 +126,8 @@ diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/up
 +      'askpass=""',
 +      'cleanup() { [ -n "$askpass" ] && rm -f "$askpass"; rm -rf "$tmp"; }',
 +      "trap cleanup EXIT",
-+      'curl -fsSL "https://github.com/Tronko104/embercode/archive/refs/heads/main.tar.gz" | tar -xz -C "$tmp" --strip-components=1',
++      `curl -fsSL "https://github.com/Tronko104/embercode/archive/refs/tags/v${version}.tar.gz" | tar -xz -C "$tmp" --strip-components=1`,
++      'if [ "$(tr -d "[:space:]" < "$tmp/VERSION")" != "' + version + '" ]; then echo "embercode: update archive VERSION does not match v' + version + '" >&2; exit 1; fi',
 +      'bash "$tmp/scripts/install.sh"',
 +      'helper="${EMBERCODE_HELPER_DIR:-/usr/local/libexec/embercode}"',
 +      'changed=0',
@@ -196,7 +198,7 @@ diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/up
        return action(OPENCODE_VERSION, current, "auto") === "none"
          ? undefined
          : { type: "installed" as const, version: current }
-@@ -698,7 +751,7 @@
+@@ -698,7 +752,7 @@ const make = Effect.gen(function* () {
        if (!result) return undefined
        if (result.policy === "notify") return { type: "available" as const, version: result.version }
        onInstall(result.version)
@@ -206,9 +208,10 @@ diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/up
      },
      Effect.catch((error) => Effect.logWarning("update check failed", { error }).pipe(Effect.as(undefined))),
 diff --git a/packages/core/src/app.ts b/packages/core/src/app.ts
+index cc4aff8..2b3289a 100644
 --- a/packages/core/src/app.ts
 +++ b/packages/core/src/app.ts
-@@ -20,7 +20,11 @@
+@@ -20,7 +20,11 @@ export function make(input: Partial<Info> = {}): Info {
  }
  
  export function useragent(app: Info) {
@@ -222,9 +225,10 @@ diff --git a/packages/core/src/app.ts b/packages/core/src/app.ts
  
  export const layer = (input?: Partial<Info>) => Layer.succeed(Service, make(input))
 diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
+index 32eb105..ade770b 100644
 --- a/packages/tui/src/app.tsx
 +++ b/packages/tui/src/app.tsx
-@@ -686,14 +686,14 @@
+@@ -686,14 +686,14 @@ function App() {
      if (!terminalTitleEnabled()) return
  
      if (route.data.type === "home") {
@@ -241,10 +245,11 @@ diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
          return
        }
  
-@@ -826,6 +826,24 @@
+@@ -825,6 +825,24 @@ function App() {
+           dialog.replace(() => <DialogSessionList />)
          },
        },
-       {
++      {
 +        name: "session.title",
 +        title: "Rename session from chat",
 +        category: "Session",
@@ -262,11 +267,10 @@ diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
 +          void data.session.title.generate(sessionID).catch((error) => toast.error(error))
 +        },
 +      },
-+      {
+       {
          name: "session.new",
          title: "New session",
-         suggested: route.data.type === "session",
-@@ -1046,18 +1064,11 @@
+@@ -1046,18 +1064,11 @@ function App() {
        },
        {
          name: "variant.list",
@@ -287,7 +291,7 @@ diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
            dialog.replace(() => <DialogVariant />)
          },
        },
-@@ -1116,7 +1127,7 @@
+@@ -1116,7 +1127,7 @@ function App() {
          ? [
              {
                name: "opencode.update",
@@ -296,7 +300,7 @@ diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
                slash: { name: "update" },
                run: () => updater.open?.("manual"),
                category: "System",
-@@ -1222,7 +1233,7 @@
+@@ -1222,7 +1233,7 @@ function App() {
          name: "docs.open",
          title: "Open docs",
          run: () => {
@@ -305,7 +309,7 @@ diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
            dialog.clear()
          },
          category: "System",
-@@ -1230,7 +1241,7 @@
+@@ -1230,7 +1241,7 @@ function App() {
        {
          name: "app.exit",
          title: "Exit the app",
@@ -315,9 +319,10 @@ diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
          category: "System",
        },
 diff --git a/packages/tui/src/attention.ts b/packages/tui/src/attention.ts
+index 544668d..fc75eae 100644
 --- a/packages/tui/src/attention.ts
 +++ b/packages/tui/src/attention.ts
-@@ -32,7 +32,7 @@
+@@ -32,7 +32,7 @@ type AttentionHost = Attention & {
    dispose(): void
  }
  
@@ -327,9 +332,10 @@ diff --git a/packages/tui/src/attention.ts b/packages/tui/src/attention.ts
  const MESSAGE_LIMIT = 240
  const BUILTIN_SOUNDS: Record<AttentionSoundName, string> = {
 diff --git a/packages/tui/src/component/dialog-update.tsx b/packages/tui/src/component/dialog-update.tsx
+index bd4a56c..0479be7 100644
 --- a/packages/tui/src/component/dialog-update.tsx
 +++ b/packages/tui/src/component/dialog-update.tsx
-@@ -85,7 +85,7 @@
+@@ -85,7 +85,7 @@ export function DialogUpdate(props: {
          <DialogHeader
            title={
              state().type === "installing"
@@ -338,7 +344,7 @@ diff --git a/packages/tui/src/component/dialog-update.tsx b/packages/tui/src/com
                : state().type === "available" || state().type === "failed"
                  ? "Update available"
                  : "Update"
-@@ -110,21 +110,21 @@
+@@ -110,21 +110,21 @@ export function DialogUpdate(props: {
              </Match>
              <Match when={current.type === "available"}>
                <text fg={theme.text.muted}>
@@ -365,9 +371,10 @@ diff --git a/packages/tui/src/component/dialog-update.tsx b/packages/tui/src/com
              <Match when={current.type === "unavailable"}>
                <text fg={theme.text.muted} wrapMode="word">
 diff --git a/packages/tui/src/component/dialog-variant.tsx b/packages/tui/src/component/dialog-variant.tsx
+index b2811fb..77f2503 100644
 --- a/packages/tui/src/component/dialog-variant.tsx
 +++ b/packages/tui/src/component/dialog-variant.tsx
-@@ -9,19 +9,31 @@
+@@ -9,19 +9,31 @@ export function DialogVariant() {
    const dialog = useDialog()
    const newDesigns = useNewDesigns()
  
@@ -411,7 +418,7 @@ diff --git a/packages/tui/src/component/dialog-variant.tsx b/packages/tui/src/co
          value: variant,
          title: variant,
          onSelect: () => {
-@@ -29,14 +41,21 @@
+@@ -29,14 +41,21 @@ export function DialogVariant() {
            local.model.variant.set(variant)
          },
        })),
@@ -437,9 +444,10 @@ diff --git a/packages/tui/src/component/dialog-variant.tsx b/packages/tui/src/co
      />
    )
 diff --git a/packages/tui/src/component/error-component.tsx b/packages/tui/src/component/error-component.tsx
+index 0bf3bf4..fa449ac 100644
 --- a/packages/tui/src/component/error-component.tsx
 +++ b/packages/tui/src/component/error-component.tsx
-@@ -68,7 +68,11 @@
+@@ -68,7 +68,11 @@ export function ErrorComponent(props: { error: Error; reset: () => void; mode?:
    let scroll: ScrollBoxRenderable | undefined
  
    useKeyboard((evt) => {
@@ -453,9 +461,10 @@ diff --git a/packages/tui/src/component/error-component.tsx b/packages/tui/src/c
        evt.preventDefault()
        evt.stopPropagation()
 diff --git a/packages/tui/src/component/logo.tsx b/packages/tui/src/component/logo.tsx
+index db9df11..f3195ec 100644
 --- a/packages/tui/src/component/logo.tsx
 +++ b/packages/tui/src/component/logo.tsx
-@@ -3,7 +3,12 @@
+@@ -3,7 +3,12 @@ import { For, type JSX } from "solid-js"
  import { useTerminalDimensions } from "../util/terminal-dimensions"
  import { useTheme } from "../context/theme"
  import { tint } from "../theme/color"
@@ -469,7 +478,7 @@ diff --git a/packages/tui/src/component/logo.tsx b/packages/tui/src/component/lo
  
  export function Logo() {
    const theme = useTheme()
-@@ -52,10 +57,10 @@
+@@ -52,10 +57,10 @@ export function Logo() {
    return (
      <box>
        {dimensions().height < 12 ? null : dimensions().width < 22 ? (
@@ -485,9 +494,10 @@ diff --git a/packages/tui/src/component/logo.tsx b/packages/tui/src/component/lo
            <For each={logo.left.slice(1)}>
              {(line) => <box flexDirection="row">{renderLine(line, theme.text.muted, false)}</box>}
 diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/component/prompt/index.tsx
+index c88800c..8e6c540 100644
 --- a/packages/tui/src/component/prompt/index.tsx
 +++ b/packages/tui/src/component/prompt/index.tsx
-@@ -26,7 +26,6 @@
+@@ -26,7 +26,6 @@ import { useSessionTabs } from "../../context/session-tabs"
  import { useEvent } from "../../context/event"
  import { editorSelectionKey, useEditorContext, type EditorSelection } from "../../context/editor"
  import { normalizePromptContent, openEditor } from "../../editor"
@@ -495,7 +505,7 @@ diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/comp
  import { expandPromptInputPastedText, realignPromptInputMentions } from "../../prompt/mention"
  import { parseSlashHead } from "../../prompt/parse"
  import { createStore, produce, unwrap } from "solid-js/store"
-@@ -246,7 +245,6 @@
+@@ -246,7 +245,6 @@ export function Prompt(props: PromptProps) {
    const keymap = Keymap.use()
    const renderer = useRenderer()
    const measure = (text: string) => measureEditText(text, { widthMethod: renderer.widthMethod })
@@ -503,7 +513,7 @@ diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/comp
    const dimensions = useTerminalDimensions()
    const theme = useTheme()
    const newDesigns = useNewDesigns()
-@@ -598,9 +596,28 @@
+@@ -598,9 +596,28 @@ export function Prompt(props: PromptProps) {
          category: "Session",
          palette: undefined,
          enabled: status() === "running",
@@ -533,7 +543,7 @@ diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/comp
            // TODO: this should be its own command
            if (store.mode === "shell") {
              setStore("mode", "normal")
-@@ -1295,7 +1312,6 @@
+@@ -1295,7 +1312,6 @@ export function Prompt(props: PromptProps) {
      const trimmed = store.prompt.text.trim()
      if (!trimmed && (!props.sessionID || store.mode === "shell" || delivery === "queue"))
        return delivery === "steer" ? (await props.onEmptySubmit?.()) === true : false
@@ -541,7 +551,7 @@ diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/comp
      const inputText = expandTrackedPastedText(
        store.prompt.text,
        input.extmarks.getAllForTypeId(promptPartTypeId).flatMap((extmark) => {
-@@ -1308,13 +1324,9 @@
+@@ -1308,14 +1324,10 @@ export function Prompt(props: PromptProps) {
        renderer.widthMethod,
      )
      const slash = argumentSlash(inputText, keymapCommands())
@@ -549,17 +559,19 @@ diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/comp
 +    if (delivery === "queue" && (store.mode === "shell" || slash)) {
        toast.show({ message: "This prompt cannot be queued", variant: "warning" })
        return false
--    }
+     }
 -    if (exitWord) {
 -      void exit()
 -      return true
-     }
+-    }
      if (slash) {
        clearPrompt()
+       await slash.command.run(slash.input)
 diff --git a/packages/tui/src/config/keybind.ts b/packages/tui/src/config/keybind.ts
+index f266beb..523123f 100644
 --- a/packages/tui/src/config/keybind.ts
 +++ b/packages/tui/src/config/keybind.ts
-@@ -45,7 +45,7 @@
+@@ -45,7 +45,7 @@ const keybind = (value: Definition["default"], description: string): Definition
  export const Definitions = {
    leader: keybind(LeaderDefault, "Leader key for keybind combinations"),
  
@@ -568,7 +580,7 @@ diff --git a/packages/tui/src/config/keybind.ts b/packages/tui/src/config/keybin
    "app.clear": keybind("ctrl+l", "Clear the screen in mini"),
    "app.debug": keybind("none", "Toggle debug panel"),
    "app.console": keybind("none", "Toggle console"),
-@@ -127,7 +127,7 @@
+@@ -127,7 +127,7 @@ export const Definitions = {
    // Retain shipped configuration names; session sharing was removed.
    "session.share": keybind("none", "Deprecated: session sharing was removed"),
    "session.unshare": keybind("none", "Deprecated: session sharing was removed"),
@@ -577,7 +589,7 @@ diff --git a/packages/tui/src/config/keybind.ts b/packages/tui/src/config/keybin
    "session.background": keybind("ctrl+b", "Background blocking session tools"),
    "session.compact": keybind("<leader>c", "Compact the session"),
    "session.aside": keybind("none", "Ask a side question"),
-@@ -178,7 +178,7 @@
+@@ -178,7 +178,7 @@ export const Definitions = {
    "agent.cycle": keybind("shift+tab", "Next agent"),
    "agent.cycle.reverse": keybind("none", "Previous agent"),
    "variant.cycle": keybind("ctrl+t", "Cycle model variants"),
@@ -587,9 +599,10 @@ diff --git a/packages/tui/src/config/keybind.ts b/packages/tui/src/config/keybin
    "session.page.up": keybind("pageup,ctrl+alt+b,kppageup", "Scroll messages up by one page"),
    "session.page.down": keybind("pagedown,ctrl+alt+f,kppagedown", "Scroll messages down by one page"),
 diff --git a/packages/tui/src/context/local.tsx b/packages/tui/src/context/local.tsx
+index 317c294..e2fcbc5 100644
 --- a/packages/tui/src/context/local.tsx
 +++ b/packages/tui/src/context/local.tsx
-@@ -504,8 +504,16 @@
+@@ -504,8 +504,16 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            set(value: string | undefined) {
              const m = currentSelection()
              if (!m) return
@@ -608,6 +621,7 @@ diff --git a/packages/tui/src/context/local.tsx b/packages/tui/src/context/local
              setPreferences("variant", modelPreferenceKey(m), value ?? "default")
              void repository.saveVariant(m, value).catch(() => undefined)
 diff --git a/packages/tui/src/context/update-notification.tsx b/packages/tui/src/context/update-notification.tsx
+index 0b5f942..ba388e4 100644
 --- a/packages/tui/src/context/update-notification.tsx
 +++ b/packages/tui/src/context/update-notification.tsx
 @@ -1,3 +1,4 @@
@@ -615,7 +629,7 @@ diff --git a/packages/tui/src/context/update-notification.tsx b/packages/tui/src
  import { createSignal, onCleanup, onMount } from "solid-js"
  import { createSimpleContext } from "./helper"
  import { useLog } from "./log"
-@@ -29,6 +30,7 @@
+@@ -29,6 +30,7 @@ export type UpdateSource = {
  export const { use: useUpdateNotification, provider: UpdateNotificationProvider } = createSimpleContext({
    name: "UpdateNotification",
    init: (props: { updater?: UpdateSource }) => {
@@ -623,7 +637,7 @@ diff --git a/packages/tui/src/context/update-notification.tsx b/packages/tui/src
      const event = useEvent()
      const exit = useExit()
      const epilogue = useEpilogue()
-@@ -71,13 +73,24 @@
+@@ -71,13 +73,24 @@ export const { use: useUpdateNotification, provider: UpdateNotificationProvider
        const current = state()
        if (!updater || !current || current.type !== "available") return
        setState({ type: "installing", version: current.version })
@@ -656,9 +670,10 @@ diff --git a/packages/tui/src/context/update-notification.tsx b/packages/tui/src
  
      const check = async (signal: AbortSignal) => {
 diff --git a/packages/tui/src/feature-plugins/home/footer.tsx b/packages/tui/src/feature-plugins/home/footer.tsx
+index 31a3955..cdf1f1e 100644
 --- a/packages/tui/src/feature-plugins/home/footer.tsx
 +++ b/packages/tui/src/feature-plugins/home/footer.tsx
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,7 @@ import { createMemo, Match, Show, Switch } from "solid-js"
  import { useTerminalDimensions } from "../../util/terminal-dimensions"
  import { usePlugin } from "../../plugin/context"
  import { Slot } from "../../plugin/render"
@@ -666,7 +681,7 @@ diff --git a/packages/tui/src/feature-plugins/home/footer.tsx b/packages/tui/src
  
  export function homeFooterVisibility(width: number) {
    return {
-@@ -76,6 +77,7 @@
+@@ -76,6 +77,7 @@ function Plugins(props: { context: Plugin.Context }) {
  
  function View(props: { context: Plugin.Context }) {
    const dimensions = useTerminalDimensions()
@@ -674,7 +689,7 @@ diff --git a/packages/tui/src/feature-plugins/home/footer.tsx b/packages/tui/src
    const visibility = createMemo(() => homeFooterVisibility(dimensions().width))
  
    return (
-@@ -94,6 +96,19 @@
+@@ -94,6 +96,19 @@ function View(props: { context: Plugin.Context }) {
          <Plugins context={props.context} />
          <Slot path="home.footer.status" />
          <box flexGrow={1} />
@@ -695,9 +710,10 @@ diff --git a/packages/tui/src/feature-plugins/home/footer.tsx b/packages/tui/src
            <box flexShrink={0}>
              <text fg={props.context.theme.text.muted}>{props.context.app.version}</text>
 diff --git a/packages/tui/src/feature-plugins/prompt/footer.tsx b/packages/tui/src/feature-plugins/prompt/footer.tsx
+index d03625d..6900bf9 100644
 --- a/packages/tui/src/feature-plugins/prompt/footer.tsx
 +++ b/packages/tui/src/feature-plugins/prompt/footer.tsx
-@@ -8,6 +8,7 @@
+@@ -8,6 +8,7 @@ import { stringWidth } from "../../util/string-width"
  import { createGoal, GoalStatus } from "./goal"
  import { busyCounts, busyTab } from "../../routes/session/composer/tabs"
  import { useConfig } from "../../config"
@@ -705,7 +721,7 @@ diff --git a/packages/tui/src/feature-plugins/prompt/footer.tsx b/packages/tui/s
  
  const money = new Intl.NumberFormat("en-US", {
    style: "currency",
-@@ -22,6 +23,7 @@
+@@ -22,6 +23,7 @@ export function PromptFooter(props: {
    hints?: boolean
  }) {
    const dimensions = useTerminalDimensions()
@@ -713,7 +729,7 @@ diff --git a/packages/tui/src/feature-plugins/prompt/footer.tsx b/packages/tui/s
    const [liveHovered, setLiveHovered] = createSignal(false)
    const counts = createMemo(() =>
      props.sessionID
-@@ -44,7 +46,9 @@
+@@ -44,7 +46,9 @@ export function PromptFooter(props: {
      )
      const totalCost = props.context.data.session.cost(props.sessionID)
      const subagentCost = session.parentID ? 0 : Math.max(0, totalCost - (session.cost ?? 0))
@@ -724,6 +740,7 @@ diff --git a/packages/tui/src/feature-plugins/prompt/footer.tsx b/packages/tui/s
        totalCost > 0 ? money.format(totalCost) : undefined,
      ].filter((item): item is string => Boolean(item))
 diff --git a/packages/tui/src/logo.ts b/packages/tui/src/logo.ts
+index 8c570fb..a1d3eb7 100644
 --- a/packages/tui/src/logo.ts
 +++ b/packages/tui/src/logo.ts
 @@ -1,5 +1,10 @@
@@ -739,9 +756,10 @@ diff --git a/packages/tui/src/logo.ts b/packages/tui/src/logo.ts
  }
  
 diff --git a/packages/tui/src/mini/footer.command.tsx b/packages/tui/src/mini/footer.command.tsx
+index 2fa2040..d0b08ed 100644
 --- a/packages/tui/src/mini/footer.command.tsx
 +++ b/packages/tui/src/mini/footer.command.tsx
-@@ -1047,37 +1047,56 @@
+@@ -1047,37 +1047,56 @@ export function RunVariantSelectBody(props: {
    onSelect: (variant: string | undefined) => void
    mono?: boolean
  }) {
@@ -821,9 +839,10 @@ diff --git a/packages/tui/src/mini/footer.command.tsx b/packages/tui/src/mini/fo
        query={controller.query()}
        count={controller.items().length}
 diff --git a/packages/tui/src/mini/footer.prompt.tsx b/packages/tui/src/mini/footer.prompt.tsx
+index 349d4e2..21e7c63 100644
 --- a/packages/tui/src/mini/footer.prompt.tsx
 +++ b/packages/tui/src/mini/footer.prompt.tsx
-@@ -986,7 +986,7 @@
+@@ -986,7 +986,7 @@ export function createPromptState(input: PromptInput): PromptState {
        return true
      }
  
@@ -832,7 +851,7 @@ diff --git a/packages/tui/src/mini/footer.prompt.tsx b/packages/tui/src/mini/foo
    }
  
    const cancelAutocomplete = () => {
-@@ -1155,7 +1155,7 @@
+@@ -1155,7 +1155,7 @@ export function createPromptState(input: PromptInput): PromptState {
      commands: [
        {
          id: "prompt.clear",
@@ -842,9 +861,10 @@ diff --git a/packages/tui/src/mini/footer.prompt.tsx b/packages/tui/src/mini/foo
          run() {
            if (requestExit()) return
 diff --git a/packages/tui/src/mini/footer.ts b/packages/tui/src/mini/footer.ts
+index 21a002d..6983273 100644
 --- a/packages/tui/src/mini/footer.ts
 +++ b/packages/tui/src/mini/footer.ts
-@@ -718,7 +718,7 @@
+@@ -718,7 +718,7 @@ export class RunFooter implements FooterApi {
    }
  
    public requestExit(): boolean {
@@ -854,25 +874,27 @@ diff --git a/packages/tui/src/mini/footer.ts b/packages/tui/src/mini/footer.ts
  
    public destroy(): void {
 diff --git a/packages/tui/src/mini/footer.view.tsx b/packages/tui/src/mini/footer.view.tsx
+index c9bd6d9..20d8243 100644
 --- a/packages/tui/src/mini/footer.view.tsx
 +++ b/packages/tui/src/mini/footer.view.tsx
-@@ -569,6 +569,12 @@
-         title: "Cycle model variant",
+@@ -570,6 +570,12 @@ export function RunFooterView(props: RunFooterViewProps) {
          group: "Model",
          run: props.onCycle,
-+      },
+       },
 +      {
 +        id: "variant.list",
 +        title: "Choose reasoning effort",
 +        group: "Model",
 +        run: openVariant,
-       },
++      },
      ],
    }))
+ 
 diff --git a/packages/tui/src/mini/prompt.shared.ts b/packages/tui/src/mini/prompt.shared.ts
+index c03b482..308d69d 100644
 --- a/packages/tui/src/mini/prompt.shared.ts
 +++ b/packages/tui/src/mini/prompt.shared.ts
-@@ -68,11 +68,10 @@
+@@ -68,11 +68,10 @@ export function promptSame(a: RunPrompt, b: RunPrompt): boolean {
    )
  }
  
@@ -887,9 +909,10 @@ diff --git a/packages/tui/src/mini/prompt.shared.ts b/packages/tui/src/mini/prom
  
  export function isNewCommand(input: string): boolean {
 diff --git a/packages/tui/src/mini/runtime.lifecycle.ts b/packages/tui/src/mini/runtime.lifecycle.ts
+index dcbc46e..95d9e73 100644
 --- a/packages/tui/src/mini/runtime.lifecycle.ts
 +++ b/packages/tui/src/mini/runtime.lifecycle.ts
-@@ -180,7 +180,7 @@
+@@ -180,7 +180,7 @@ export async function createRuntimeLifecycle(input: LifecycleInput): Promise<Lif
    const setTitle = (title?: string) => {
      setSession({ id: input.getSessionID?.() ?? input.sessionID, title })
      if (input.host.platform !== "linux") return
@@ -899,9 +922,10 @@ diff --git a/packages/tui/src/mini/runtime.lifecycle.ts b/packages/tui/src/mini/
    }
    setTitle(input.sessionTitle)
 diff --git a/packages/tui/src/mini/splash.ts b/packages/tui/src/mini/splash.ts
+index 123b224..0c1c6dc 100644
 --- a/packages/tui/src/mini/splash.ts
 +++ b/packages/tui/src/mini/splash.ts
-@@ -181,7 +181,7 @@
+@@ -181,7 +181,7 @@ function buildExit(input: SplashWriterInput, ctx: ScrollbackRenderContext): Scro
    const body_left = (mark[0]?.length ?? 0) + 2
    const session = "Session  "
    const label = "Continue "
@@ -911,9 +935,10 @@ diff --git a/packages/tui/src/mini/splash.ts b/packages/tui/src/mini/splash.ts
    const commandHeight = wide ? 1 : Math.ceil(stringWidth(command) / width)
  
 diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
+index ddba555..81646b4 100644
 --- a/packages/tui/src/routes/home.tsx
 +++ b/packages/tui/src/routes/home.tsx
-@@ -167,8 +167,8 @@
+@@ -167,8 +167,8 @@ function UpdateNotification(props: { width: number }) {
                  {remote
                    ? "remote server update available"
                    : state.type === "installed"
@@ -926,6 +951,7 @@ diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
            </Show>
 diff --git a/packages/tui/src/util/embercode-guard.ts b/packages/tui/src/util/embercode-guard.ts
 new file mode 100644
+index 0000000..d020f52
 --- /dev/null
 +++ b/packages/tui/src/util/embercode-guard.ts
 @@ -0,0 +1,64 @@
@@ -994,9 +1020,10 @@ new file mode 100644
 +  return view
 +}
 diff --git a/packages/tui/src/util/error.ts b/packages/tui/src/util/error.ts
+index 33dff7b..51ad7b6 100644
 --- a/packages/tui/src/util/error.ts
 +++ b/packages/tui/src/util/error.ts
-@@ -24,7 +24,7 @@
+@@ -24,7 +24,7 @@ export function cliErrorMessage(input: unknown): string | undefined {
      return [
        `Model not found: ${field(model, "providerID")}/${field(model, "modelID")}`,
        ...(suggestions.length ? ["Did you mean: " + suggestions.join(", ")] : []),
@@ -1006,9 +1033,10 @@ diff --git a/packages/tui/src/util/error.ts b/packages/tui/src/util/error.ts
      ].join("\n")
    }
 diff --git a/packages/tui/src/util/presentation.ts b/packages/tui/src/util/presentation.ts
+index d6416a0..ed86117 100644
 --- a/packages/tui/src/util/presentation.ts
 +++ b/packages/tui/src/util/presentation.ts
-@@ -33,10 +33,14 @@
+@@ -33,10 +33,14 @@ export function epilogue(input: { readonly session?: SessionEpilogue; readonly u
      ...wordmark("  "),
      "",
      ...(input.updatedVersion

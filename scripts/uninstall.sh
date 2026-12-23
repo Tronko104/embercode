@@ -20,7 +20,21 @@ echo "  sudo $DEST/scripts/uninstall-root-helper.sh"
 rm -f "$BIN/embercode"
 rm -rf "$DEST"
 if [ "${1:-}" = "--purge" ]; then
-  rm -rf "${EMBERCODE_HOME:-$HOME/.embercode}"
-  echo "Removed ~/.embercode too (configuration and cache)."
+  PURGE_HOME="${EMBERCODE_HOME:-$HOME/.embercode}"
+  if [ -d "$PURGE_HOME" ]; then
+    # Remove only files and folders created by EmberCode. Other files in the
+    # folder (for example EmberGate data) are left untouched.
+    rm -f -- "$PURGE_HOME/config.json" "$PURGE_HOME"/config.json.* \
+      "$PURGE_HOME/last-egress.json" "$PURGE_HOME/fingerprint.json" "$PURGE_HOME/models-cache.json"
+    rm -rf -- "$PURGE_HOME/logs" "$PURGE_HOME/tui"
+    for d in "$PURGE_HOME"/wgcf-download-*; do
+      [ -e "$d" ] && rm -rf -- "$d"
+    done
+    if rmdir -- "$PURGE_HOME" 2>/dev/null; then
+      echo "Removed $PURGE_HOME too (configuration and cache)."
+    else
+      echo "Cleaned EmberCode files in $PURGE_HOME (other files kept)."
+    fi
+  fi
 fi
 echo "EmberCode CLI removed."

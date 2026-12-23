@@ -112,6 +112,11 @@ test("inner script is static and receives paths as arguments", () => {
   assert.equal(INNER_SCRIPT.includes("`"), false)
   assert.ok(args.includes(`/run/embercode-guard-x/guard-resolv.conf${payload}`))
   assert.equal(INNER_SCRIPT.includes("chown"), false)
+  // make-rprivate must fail closed, before resolv.conf is touched.
+  assert.ok(INNER_SCRIPT.includes('"$mount_bin" --make-rprivate /\n'))
+  assert.equal(INNER_SCRIPT.includes("make-rprivate / 2>/dev/null"), false)
+  assert.equal(INNER_SCRIPT.includes("make-rprivate / ||"), false)
+  assert.ok(INNER_SCRIPT.indexOf("make-rprivate") < INNER_SCRIPT.indexOf("rm -f -- \"$resolv\""))
   assert.ok(args.indexOf("run") > args.indexOf("/home/tronko/embercode/lib/cli.mjs"))
   if (spawnSync("bash", ["-n", "-c", INNER_SCRIPT]).error === undefined) {
     const check = spawnSync("bash", ["-n", "-c", INNER_SCRIPT], { encoding: "utf8" })

@@ -2,8 +2,37 @@
 # EmberCode CLI installer for Arch Linux (no sudo).
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-DEST="${EMBERCODE_INSTALL_DIR:-$HOME/.local/share/embercode}"
+DEST_RAW="${EMBERCODE_INSTALL_DIR-$HOME/.local/share/embercode}"
 BIN="${EMBERCODE_BIN_DIR:-$HOME/.local/bin}"
+
+# Validate the install folder before anything is deleted. DEST must be an
+# "embercode" folder under $HOME, and must not contain the repo or $HOME.
+reject_dest() {
+  echo "Error: refusing EMBERCODE_INSTALL_DIR '$DEST_RAW': $1" >&2
+  exit 1
+}
+if [ -z "$DEST_RAW" ] || [ -z "${HOME:-}" ]; then
+  reject_dest "empty path or missing HOME"
+fi
+DEST="$(realpath -m -- "$DEST_RAW" 2>/dev/null || true)"
+HOME_REAL="$(realpath -m -- "$HOME" 2>/dev/null || true)"
+DIR_REAL="$(realpath -m -- "$DIR" 2>/dev/null || true)"
+[ -n "$DEST" ] || reject_dest "cannot resolve path"
+case "$DEST" in
+  /|/usr|/bin|/etc|/home|/root|/var|/opt) reject_dest "system folder" ;;
+esac
+[ "$(basename "$DEST")" = "embercode" ] || reject_dest "the path must end with embercode"
+case "$DEST" in
+  "$HOME_REAL"/*) ;;
+  *) reject_dest "the path must be under \$HOME" ;;
+esac
+ancestor_or_equal() {
+  [ "$1" = "$2" ] && return 0
+  case "$2" in "$1"/*) return 0 ;; esac
+  return 1
+}
+if ancestor_or_equal "$DEST" "$DIR_REAL"; then reject_dest "the path contains the EmberCode repo folder"; fi
+if ancestor_or_equal "$DEST" "$HOME_REAL"; then reject_dest "the path contains \$HOME"; fi
 
 if ! command -v node >/dev/null 2>&1; then
   echo "Error: Node.js is not installed. On Arch: sudo pacman -S nodejs npm" >&2
@@ -15,30 +44,76 @@ if [ "$MAJOR" -lt 20 ]; then
   exit 1
 fi
 
-BUN_VERSION="bun-v1.5.0"
-BUN_URL_X64="https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip"
-BUN_SHA256_X64="a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e"
+BUN_VERSION="1.4.4"
+BUN_SHA256_ZIP_X64="bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c"
+BUN_SHA256_BIN_X64="10702245766b225e70bbf6235fd6b47214fd94b4760d00ffaed8ab0df57ac235"
+BUN_SHA256_ZIP_ARM64="baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e"
+BUN_SHA256_BIN_ARM64="354c2b049c716aca07b2e5cddb887928ac58950675d1258bb6312083917793b6"
+
+bun_arch() {
+  case "$(uname -m)" in
+    x86_64) echo "x64" ;;
+    aarch64|arm64) echo "arm64" ;;
+    *) return 1 ;;
+  esac
+}
+
+bun_bin_sha() {
+  case "$1" in
+    x64) echo "$BUN_SHA256_BIN_X64" ;;
+    arm64) echo "$BUN_SHA256_BIN_ARM64" ;;
+  esac
+}
+
+bun_zip_sha() {
+  case "$1" in
+    x64) echo "$BUN_SHA256_ZIP_X64" ;;
+    arm64) echo "$BUN_SHA256_ZIP_ARM64" ;;
+  esac
+}
+
+bun_extract_dir() {
+  case "$1" in
+    x64) echo "bun-linux-x64" ;;
+    arm64) echo "bun-linux-aarch64" ;;
+  esac
+}
+
+# The installed copy must be exactly Bun 1.4.4 with the pinned SHA-256.
+bun_ok() {
+  local file="$1" arch="$2"
+  [ -x "$file" ] || return 1
+  [ "$("$file" --version 2>/dev/null)" = "$BUN_VERSION" ] || return 1
+  [ "$(sha256sum "$file" 2>/dev/null | awk '{print $1}')" = "$(bun_bin_sha "$arch")" ] || return 1
+  return 0
+}
 
 install_bun() {
-  if [ -x "$DEST/vendor/bun" ]; then
-    echo "-> bun già installato in $DEST/vendor/bun"
-    return 0
-  fi
   local arch
-  arch="$(uname -m)"
-  if [ "$arch" != "x86_64" ]; then
-    echo "!! bun: architettura $arch non supportata dall'installer automatico; installa bun manualmente e imposta EMBERCODE_BUN." >&2
+  arch="$(bun_arch || true)"
+  if [ -z "$arch" ]; then
+    echo "!! bun: architettura $(uname -m) non supportata dall'installer automatico; installa bun manualmente e imposta EMBERCODE_BUN." >&2
     return 1
   fi
-  echo "-> scarico bun ($BUN_VERSION) per il trasporto verso opencode.ai..."
-  local tmp
+  if bun_ok "$DEST/vendor/bun" "$arch"; then
+    echo "-> bun già installato e verificato in $DEST/vendor/bun"
+    return 0
+  fi
+  rm -f "$DEST/vendor/bun"
+  echo "-> scarico bun ($BUN_VERSION, $arch) per il trasporto verso opencode.ai..."
+  local tmp url
   tmp="$(mktemp -d /tmp/embercode-bun.XXXXXX)"
-  if ! curl -fsSL "$BUN_URL_X64" -o "$tmp/bun.zip"; then
+  url="https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-$(bun_extract_dir "$arch" | sed 's/^bun-linux-//').zip"
+  if ! curl -fsSL "$url" -o "$tmp/bun.zip"; then
     rm -rf "$tmp"
     echo "!! download di bun fallito: controlla la connessione e riprova." >&2
     return 1
   fi
-  echo "$BUN_SHA256_X64  $tmp/bun.zip" | sha256sum -c - >/dev/null
+  if ! printf '%s  %s\n' "$(bun_zip_sha "$arch")" "$tmp/bun.zip" | sha256sum -c - >/dev/null 2>&1; then
+    rm -rf "$tmp"
+    echo "!! SHA-256 di bun non valido: download rifiutato." >&2
+    return 1
+  fi
   if command -v unzip >/dev/null 2>&1; then
     unzip -q "$tmp/bun.zip" -d "$tmp"
   elif command -v bsdtar >/dev/null 2>&1; then
@@ -50,11 +125,16 @@ install_bun() {
     echo "!! serve unzip (o bsdtar o python3) per estrarre bun." >&2
     return 1
   fi
+  if ! bun_ok "$tmp/$(bun_extract_dir "$arch")/bun" "$arch"; then
+    rm -rf "$tmp"
+    echo "!! bun scaricato non valido (versione o SHA-256 non corrispondono): download rifiutato." >&2
+    return 1
+  fi
   mkdir -p "$DEST/vendor"
-  cp "$tmp/bun-linux-x64/bun" "$DEST/vendor/bun"
-  chmod +x "$DEST/vendor/bun"
+  cp "$tmp/$(bun_extract_dir "$arch")/bun" "$DEST/vendor/bun.new"
+  chmod +x "$DEST/vendor/bun.new"
+  mv -f "$DEST/vendor/bun.new" "$DEST/vendor/bun"
   rm -rf "$tmp"
-  "$DEST/vendor/bun" --version >/dev/null
   echo "-> bun installato in $DEST/vendor/bun"
 }
 
@@ -131,7 +211,9 @@ elif ! fetch_release_fork; then
   fi
 fi
 chmod +x "$FORK_BIN" "$DEST/scripts/build-fork.sh"
-install_bun
+if [ "${EMBERCODE_SKIP_BUN:-0}" != "1" ]; then
+  install_bun
+fi
 echo "Installed: $BIN/embercode"
 echo "Version: $(cat "$DEST/VERSION")"
 echo ""

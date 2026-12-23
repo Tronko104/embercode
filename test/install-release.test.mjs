@@ -32,7 +32,7 @@ function serve(map) {
 async function runInstall(base, extraEnv = {}, pinSha = GOOD_SHA) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-install-test-"))
   const home = path.join(root, "home")
-  const dest = path.join(root, "dest")
+  const dest = path.join(home, ".local", "share", "embercode")
   const bin = path.join(root, "bin")
   const repo = path.join(root, "repo")
   fs.mkdirSync(home, { recursive: true })
@@ -61,6 +61,7 @@ async function runInstall(base, extraEnv = {}, pinSha = GOOD_SHA) {
         EMBERCODE_BIN_DIR: bin,
         EMBERCODE_FORK_URL: `${base}/embercode-linux-x64`,
         EMBERCODE_BUILD_FORK: "0",
+        EMBERCODE_SKIP_BUN: "1",
         ...extraEnv
       }
     })

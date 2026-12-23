@@ -1,3 +1,49 @@
+## 0.5.9 - 2026-12-23
+
+Security, robustness and installer fixes from the static review. The guard,
+rotation, direct mode, `/exit`, Ctrl+C and Ctrl+X R behaviour are unchanged.
+
+- Security: `sanitizeOvpnConfig` is now an allowlist for the VPN Gate OpenVPN
+  configs. Only the needed client/protocol/TLS directives are kept; `up`,
+  `down`, `plugin`, `script-security`, `ipchange`, `route-up`, `setenv`,
+  `learn-address`, `client-connect` and all other directives and blocks are
+  dropped. Inline blocks are allowed only for `ca`, `cert`, `key`, `tls-auth`,
+  `tls-crypt`, `tls-crypt-v2`, `peer-fingerprint` with base64/PEM content;
+  configs without `<ca>`, `client` or `remote` are rejected. Verified against
+  all 99 configs of the live VPN Gate list: all are accepted.
+- Security: the inner namespace script no longer ignores a failed
+  `mount --make-rprivate /`: it fails closed before touching
+  `/etc/resolv.conf`.
+- Root helper: adds a `SIGHUP` cleanup handler. OpenVPN processes get error
+  handlers, are waited for after SIGTERM/SIGKILL (no orphans), and their
+  `.log` files are removed with the `.conf` files in `freshGateTunnel`.
+- Robustness: `isInside` accepts `..cache` and `..hidden` names inside the
+  folder; file tools reject non-regular files (FIFO, socket, device) with a
+  clear error; `edit` rejects ambiguous `old_string` unless `replace_all` is
+  set; `write`/`edit` write atomically (temp file in the same folder, fsync,
+  rename, mode preserved, temp removed on error).
+- `grep` runs matching in a worker thread with a 2 second timeout (`regex too
+  slow`), applies the 1 MB limit to single files too and skips binary files.
+- Control socket client resolves immediately on `end`/`close` without a full
+  response (`guard closed connection`) instead of waiting 150 s. The Bun HTTP
+  transport handles spawn errors and always cleans up (removes the abort
+  listener) on every error path, including bad response headers. The direct
+  mode log watchdog restarts at offset 0 when the log is truncated/rotated.
+- Installer: validates `EMBERCODE_INSTALL_DIR` before any removal (rejects
+  empty, system folders, paths not ending in `embercode`, paths outside
+  `$HOME`, and paths containing the repo or `$HOME`). `install_bun` verifies
+  the existing Bun by version (1.4.4) and pinned SHA-256 for x64 and arm64,
+  and downloads/verifies again when it does not match. `uninstall.sh --purge`
+  removes only EmberCode files/folders in `~/.embercode` and removes the
+  folder only when empty, keeping foreign files.
+- Fork TUI `/update`: downloads the archive of the release tag `v<VERSION>`
+  and checks that the `VERSION` inside that same archive matches the chosen
+  version, so code and version come from the same source.
+- Tests: new cases for the OpenVPN allowlist, `isInside` with `..cache`,
+  ambiguous edit, FIFO rejection, atomic write, grep timeout/binary/size,
+  control socket close, truncated log watchdog, control server, installer
+  path validation, Bun hash verification and purge safety. 135 tests.
+
 ## 0.5.8 - 2026-12-22
 
 Direct gateway transport and automatic recovery on the free limit.

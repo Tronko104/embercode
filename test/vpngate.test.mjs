@@ -95,11 +95,108 @@ test("sanitizeOvpnConfig drops routing and DNS lines, keeps the tunnel itself", 
   assert.doesNotMatch(clean, /block-outside-dns/)
 })
 
-test("sanitizeOvpnConfig does not treat inline key contents as options", () => {
-  const tricky = ["client", "<ca>", "route 0.0.0.0 0.0.0.0", "</ca>", "remote 1.2.3.4 1194"].join("\n")
-  const clean = sanitizeOvpnConfig(tricky)
-  assert.match(clean, /<ca>\nroute 0\.0\.0\.0 0\.0\.0\.0\n<\/ca>/)
-  assert.match(clean, /^remote 1\.2\.3\.4 1194$/m)
+test("sanitizeOvpnConfig rejects a config without a valid <ca> block", () => {
+  const noCa = ["client", "dev tun", "remote 1.2.3.4 1194"].join("\n")
+  assert.throws(() => sanitizeOvpnConfig(noCa), /missing <ca>/)
+  // Inline block content must be base64/PEM only; anything else discards the block.
+  const badCa = ["client", "<ca>", "route 0.0.0.0 0.0.0.0", "</ca>", "remote 1.2.3.4 1194"].join("\n")
+  assert.throws(() => sanitizeOvpnConfig(badCa), /missing <ca>/)
+})
+
+test("sanitizeOvpnConfig keeps real VPN Gate directives and inline keys", () => {
+  const real = [
+    "client",
+    "dev tun",
+    "proto udp",
+    "remote 219.100.37.100 1194",
+    "cipher AES-128-CBC",
+    "data-ciphers AES-128-GCM:AES-256-GCM:AES-128-CBC",
+    "auth SHA1",
+    "resolv-retry infinite",
+    "nobind",
+    "persist-key",
+    "persist-tun",
+    "verb 3",
+    ";http-proxy-retry",
+    "#auth-user-pass",
+    "<ca>",
+    "-----BEGIN CERTIFICATE-----",
+    "MIIB",
+    "-----END CERTIFICATE-----",
+    "</ca>",
+    "<cert>",
+    "-----BEGIN CERTIFICATE-----",
+    "MIIB",
+    "-----END CERTIFICATE-----",
+    "</cert>",
+    "<key>",
+    "-----BEGIN PRIVATE KEY-----",
+    "MIIB",
+    "-----END PRIVATE KEY-----",
+    "</key>"
+  ].join("\n")
+  const clean = sanitizeOvpnConfig(real)
+  for (const line of [
+    "client", "dev tun", "proto udp", "remote 219.100.37.100 1194", "cipher AES-128-CBC",
+    "data-ciphers AES-128-GCM:AES-256-GCM:AES-128-CBC", "auth SHA1", "resolv-retry infinite",
+    "nobind", "persist-key", "persist-tun", "verb 3"
+  ]) {
+    assert.ok(clean.includes(line + "\n"), `keeps ${line}`)
+  }
+  assert.match(clean, /<ca>\n-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n<\/ca>/)
+  assert.match(clean, /<cert>/)
+  assert.match(clean, /<key>/)
+  assert.doesNotMatch(clean, /http-proxy|auth-user-pass/)
+})
+
+test("sanitizeOvpnConfig drops dangerous directives and unknown blocks", () => {
+  const evil = [
+    "client",
+    "dev tun",
+    "proto udp",
+    "remote 1.2.3.4 1194",
+    "up /tmp/evil.sh",
+    "down /tmp/evil.sh",
+    "plugin /tmp/evil.so",
+    "script-security 2",
+    "ipchange /tmp/evil.sh",
+    "route-up /tmp/evil.sh",
+    "route-pre-down /tmp/evil.sh",
+    "setenv FOO bar",
+    "learn-address /tmp/evil.sh",
+    "client-connect /tmp/evil.sh",
+    "client-disconnect /tmp/evil.sh",
+    "redirect-gateway def1",
+    "route 0.0.0.0 0.0.0.0",
+    "dhcp-option DNS 1.1.1.1",
+    "<plugin>",
+    "/tmp/evil.so",
+    "</plugin>",
+    "<ca>",
+    "MIIB",
+    "</ca>"
+  ].join("\n")
+  const clean = sanitizeOvpnConfig(evil)
+  assert.equal(clean, "client\ndev tun\nproto udp\nremote 1.2.3.4 1194\n<ca>\nMIIB\n</ca>\n")
+})
+
+test("sanitizeOvpnConfig keeps tls-crypt-v2 and peer-fingerprint base64 blocks", () => {
+  const cfg = [
+    "client",
+    "remote 1.2.3.4 1194",
+    "<ca>",
+    "MIIB",
+    "</ca>",
+    "<tls-crypt-v2>",
+    "QUJD",
+    "</tls-crypt-v2>",
+    "<peer-fingerprint>",
+    "REM1",
+    "</peer-fingerprint>"
+  ].join("\n")
+  const clean = sanitizeOvpnConfig(cfg)
+  assert.match(clean, /<tls-crypt-v2>\nQUJD\n<\/tls-crypt-v2>/)
+  assert.match(clean, /<peer-fingerprint>\nREM1\n<\/peer-fingerprint>/)
 })
 
 test("pickNextServer never repeats a server already tried", () => {
