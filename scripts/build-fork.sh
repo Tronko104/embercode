@@ -47,6 +47,11 @@ if [ -f "$CLIPBOARD_ENV_PATCH" ] && ! grep -q "detectWaylandDisplay" "$SRC/packa
   echo "-> applico la patch EmberCode clipboard env..." >&2
   (cd "$SRC" && patch -p1 --forward < "$CLIPBOARD_ENV_PATCH")
 fi
+WORDMARK_PATCH="$DIR/fork/patches/0005-wordmark.patch"
+if [ -f "$WORDMARK_PATCH" ] && ! grep -q "████ █████ ████" "$SRC/packages/tui/src/logo.ts"; then
+  echo "-> applico la patch EmberCode wordmark..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$WORDMARK_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in
