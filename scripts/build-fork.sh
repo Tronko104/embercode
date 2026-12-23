@@ -32,6 +32,11 @@ if ! grep -q 'name: "session.title"' "$SRC/packages/tui/src/app.tsx"; then
   echo "-> applico la patch EmberCode..." >&2
   (cd "$SRC" && patch -p1 --forward < "$PATCH_FILE")
 fi
+EXTRA_PATCH="$DIR/fork/patches/0002-prompt-autosubmit.patch"
+if [ -f "$EXTRA_PATCH" ] && ! grep -q "EmberCode: auto-submit --prompt" "$SRC/packages/tui/src/routes/session/index.tsx"; then
+  echo "-> applico la patch EmberCode autosubmit..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$EXTRA_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in

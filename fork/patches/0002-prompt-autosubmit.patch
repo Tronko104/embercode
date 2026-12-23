@@ -1,0 +1,123 @@
+diff -ruN a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/component/prompt/index.tsx
+--- a/packages/tui/src/component/prompt/index.tsx	2026-12-23 13:20:53.123316109 +0000
++++ b/packages/tui/src/component/prompt/index.tsx	2026-12-23 13:20:53.129906283 +0000
+@@ -123,7 +123,7 @@
+   reset(): void
+   blur(): void
+   focus(): void
+-  submit(): void
++  submit(): Promise<boolean>
+ }
+ 
+ const DRAFT_RETENTION_MIN_CHARS = 20
+@@ -810,7 +810,7 @@
+       resetComposer()
+     },
+     submit() {
+-      void submit()
++      return submit()
+     },
+   }
+ 
+diff -ruN a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
+--- a/packages/tui/src/routes/home.tsx	2026-12-23 13:20:53.123953579 +0000
++++ b/packages/tui/src/routes/home.tsx	2026-12-23 13:20:53.132526165 +0000
+@@ -1,5 +1,5 @@
+ import { Prompt, type PromptRef } from "../component/prompt"
+-import { createEffect, createMemo, createSignal, onMount, Show, untrack } from "solid-js"
++import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, untrack } from "solid-js"
+ import { Logo } from "../component/logo"
+ import { useArgs } from "../context/args"
+ import { useRouteData } from "../context/route"
+@@ -68,17 +68,38 @@
+     untrack(() => composer.set(prompt))
+   })
+ 
+-  // Wait for everything submit needs before auto-submitting --prompt; it runs once.
++  // EmberCode: auto-submit --prompt and retry until the composer accepts it.
++  // A single early attempt can fail while models/providers are still loading.
++  let autoRetry: ReturnType<typeof setInterval> | undefined
++  let autoTries = 0
++  const stopAutoRetry = () => {
++    if (autoRetry) clearInterval(autoRetry)
++    autoRetry = undefined
++  }
++  onCleanup(stopAutoRetry)
+   createEffect(() => {
+     const r = ref()
+     const text = startup()
+-    if (sent) return
++    if (sent || autoRetry) return
+     if (!r || !text) return
+-    if (!local.model.ready || !local.model.catalogReady) return
+-    if (!local.agent.current() || !local.model.current()) return
+     if (r.current.text !== text) return
+-    sent = true
+-    r.submit()
++    const attempt = () => {
++      const cur = ref()
++      if (sent || !cur || cur.current.text !== text || autoTries >= 20) {
++        stopAutoRetry()
++        return
++      }
++      if (!local.model.ready || !local.model.catalogReady) return
++      if (!local.agent.current() || !local.model.current()) return
++      autoTries++
++      void cur.submit().then((ok) => {
++        if (!ok) return
++        sent = true
++        stopAutoRetry()
++      })
++    }
++    attempt()
++    autoRetry = setInterval(attempt, 1000)
+   })
+ 
+   return (
+diff -ruN a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes/session/index.tsx
+--- a/packages/tui/src/routes/session/index.tsx	2026-12-18 10:27:42.000000000 +0000
++++ b/packages/tui/src/routes/session/index.tsx	2026-12-23 13:20:53.132827765 +0000
+@@ -730,14 +730,39 @@
+     restore()
+   }
+ 
++  // EmberCode: auto-submit --prompt on a continued session and retry until
++  // the composer accepts it (models/providers may still be loading).
++  let autoRetry: ReturnType<typeof setInterval> | undefined
++  let autoTries = 0
++  const stopAutoRetry = () => {
++    if (autoRetry) clearInterval(autoRetry)
++    autoRetry = undefined
++  }
+   createEffect(() => {
+     const current = prompt()
+-    if (sent || !current || !synced() || !local.model.ready || !local.model.catalogReady) return
+-    if (!local.agent.current() || !local.model.current()) return
++    if (sent || autoRetry) return
++    if (!current || !synced()) return
+     if (!args.prompt || route.prompt?.text !== args.prompt || current.current.text !== args.prompt) return
+-    sent = true
+-    current.submit()
++    const text = args.prompt
++    const attempt = () => {
++      const cur = prompt()
++      if (sent || !cur || cur.current.text !== text || autoTries >= 20) {
++        stopAutoRetry()
++        return
++      }
++      if (!synced() || !local.model.ready || !local.model.catalogReady) return
++      if (!local.agent.current() || !local.model.current()) return
++      autoTries++
++      void cur.submit().then((ok) => {
++        if (!ok) return
++        sent = true
++        stopAutoRetry()
++      })
++    }
++    attempt()
++    autoRetry = setInterval(attempt, 1000)
+   })
++  onCleanup(stopAutoRetry)
+   const dialog = useDialog()
+   const storage = useStorage()
+   const [goUpsell, updateGoUpsell] = storage.store<{ lastSeenAt?: number; dontShow?: boolean }>("go-upsell", {
