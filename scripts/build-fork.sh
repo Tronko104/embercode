@@ -57,6 +57,11 @@ if [ -f "$UPDATE_PATCH" ] && ! grep -q "function releaseReady" "$SRC/packages/cl
   echo "-> applico la patch EmberCode update ready..." >&2
   (cd "$SRC" && patch -p1 --forward < "$UPDATE_PATCH")
 fi
+SOUND_PATCH="$DIR/fork/patches/0007-finish-sound.patch"
+if [ -f "$SOUND_PATCH" ] && ! grep -q "staplebops-01.mp3" "$SRC/packages/tui/src/attention-sounds.bun.ts"; then
+  echo "-> applico la patch EmberCode suono fine lavoro..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$SOUND_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in

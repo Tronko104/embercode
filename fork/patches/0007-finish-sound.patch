@@ -1,0 +1,34 @@
+diff --git a/packages/tui/src/attention-sounds.bun.ts b/packages/tui/src/attention-sounds.bun.ts
+--- a/packages/tui/src/attention-sounds.bun.ts
++++ b/packages/tui/src/attention-sounds.bun.ts
+@@ -1,5 +1,5 @@
+ /// <reference path="./audio.d.ts" />
+-import defaultSoundPath from "@opencode/ui/audio/bip-bop-01.mp3" with { type: "file" }
++import defaultSoundPath from "@opencode/ui/audio/staplebops-01.mp3" with { type: "file" }
+ import questionSoundPath from "@opencode/ui/audio/bip-bop-03.mp3" with { type: "file" }
+ import permissionSoundPath from "@opencode/ui/audio/staplebops-06.mp3" with { type: "file" }
+ import errorSoundPath from "@opencode/ui/audio/nope-03.mp3" with { type: "file" }
+diff --git a/packages/tui/src/attention-sounds.node.ts b/packages/tui/src/attention-sounds.node.ts
+--- a/packages/tui/src/attention-sounds.node.ts
++++ b/packages/tui/src/attention-sounds.node.ts
+@@ -9,7 +9,7 @@
+     : require.resolve(key)
+ }
+ 
+-export const defaultSoundPath = resolve("bip-bop-01.mp3")
++export const defaultSoundPath = resolve("staplebops-01.mp3")
+ export const questionSoundPath = resolve("bip-bop-03.mp3")
+ export const permissionSoundPath = resolve("staplebops-06.mp3")
+ export const errorSoundPath = resolve("nope-03.mp3")
+diff --git a/packages/tui/src/config/index.tsx b/packages/tui/src/config/index.tsx
+--- a/packages/tui/src/config/index.tsx
++++ b/packages/tui/src/config/index.tsx
+@@ -313,7 +313,7 @@
+     ...input,
+     attention: {
+       notifications: input.attention?.notifications ?? false,
+-      sound: input.attention?.sound ?? false,
++      sound: input.attention?.sound ?? true,
+       volume: input.attention?.volume ?? 0.4,
+       sound_pack: input.attention?.sound_pack ?? "opencode.default",
+       sounds: input.attention?.sounds ?? {},
