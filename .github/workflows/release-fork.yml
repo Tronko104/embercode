@@ -6,6 +6,8 @@ on:
     paths:
       - VERSION
       - fork/patches/0001-embercode-fork.patch
+      - fork/patches/0006-update-ready.patch
+      - scripts/build-fork.sh
   workflow_dispatch:
 
 permissions:
