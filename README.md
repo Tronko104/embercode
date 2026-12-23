@@ -4,7 +4,7 @@ EmberCode is a terminal coding agent for Linux. You run `embercode` in a project
 
 Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP, with a public VPN Gate server over OpenVPN as the fallback exit when WARP hands out addresses the free gateway already limits. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnels and the helper processes are destroyed by the kernel.
 
-Current version: 0.5.7. Terminal only (CLI + full-screen TUI that is a fork of the official OpenCode v2.6.4 TUI), built for Arch Linux.
+Current version: 0.5.8. Terminal only (CLI + full-screen TUI that is a fork of the official OpenCode v2.6.4 TUI), built for Arch Linux.
 
 ## What it does
 
@@ -54,7 +54,7 @@ It installs the system packages with `pacman`, downloads the latest code, instal
 
 The script copies everything into `~/.local/share/embercode` and creates the symlink `~/.local/bin/embercode` (no sudo).
 
-The TUI is the official OpenCode v2.6.4 source (`anomalyco/opencode` tag v2.6.4) with the EmberCode patch (`fork/patches/0001-embercode-fork.patch`). `scripts/install.sh` downloads the prebuilt `embercode-linux-x64` binary from the GitHub release `v<VERSION>` (for example `https://github.com/Tronko104/embercode/releases/download/v0.5.7/embercode-linux-x64`), verifies its SHA-256 against `fork/SHA256SUMS` and the release `.sha256` asset, and installs it into `~/.local/share/embercode/fork/bin/embercode`. It also removes leftovers of failed local builds (`fork/src`, `fork/node_modules`, `fork/build`). The binary is built in the cloud by `.github/workflows/release-fork.yml`; your machine does not compile it. Set `EMBERCODE_FORK_BIN=/path/to/binary` to install a local binary, or `EMBERCODE_BUILD_FORK=1` to force a local source build with `scripts/build-fork.sh` (downloads the upstream source and Bun 1.4.4, installs about 2.6 GB of build dependencies).
+The TUI is the official OpenCode v2.6.4 source (`anomalyco/opencode` tag v2.6.4) with the EmberCode patch (`fork/patches/0001-embercode-fork.patch`). `scripts/install.sh` downloads the prebuilt `embercode-linux-x64` binary from the GitHub release `v<VERSION>` (for example `https://github.com/Tronko104/embercode/releases/download/v0.5.8/embercode-linux-x64`), verifies its SHA-256 against `fork/SHA256SUMS` and the release `.sha256` asset, and installs it into `~/.local/share/embercode/fork/bin/embercode`. It also removes leftovers of failed local builds (`fork/src`, `fork/node_modules`, `fork/build`). The binary is built in the cloud by `.github/workflows/release-fork.yml`; your machine does not compile it. Set `EMBERCODE_FORK_BIN=/path/to/binary` to install a local binary, or `EMBERCODE_BUILD_FORK=1` to force a local source build with `scripts/build-fork.sh` (downloads the upstream source and Bun 1.4.4, installs about 2.6 GB of build dependencies).
 
 Then install the privileged guard helper once. It goes into `/usr/local/libexec/embercode`, owned by root and read-only:
 

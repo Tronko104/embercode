@@ -1,3 +1,27 @@
+## 0.5.8 - 2026-12-22
+
+Direct gateway transport and automatic recovery on the free limit.
+
+- The fork TUI now talks to the OpenCode gateway directly with the official
+  client transport (no local request emulation): the gateway accepts it and
+  answers, where re-sent requests got 429. The model is mapped to the official
+  `opencode/<model>` provider; `big-pickle` is used for small tasks (titles)
+  and as the default when the chosen model fails in the TUI.
+- Free limit auto-recovery: in direct mode EmberCode watches the client log;
+  when the exit IP reaches the daily free limit (`Free usage limit reached`)
+  it stops the TUI, changes the exit IP (VPN Gate), reopens the same session
+  and sends `continue` automatically (up to 12 IP changes per run).
+- VPN Gate rotation starts from the lesser-known servers at the bottom of the
+  list (the top-score ones are shared and usually already used up), and tries
+  more servers at the same time: 20 per batch, 3 batches by default.
+  `EMBERCODE_GATE_PARALLEL=50` or `all` changes the batch size.
+- `embercode run <prompt>` uses the same direct transport.
+- Fork TUI: Ctrl+C never exits EmberCode; it only interrupts the input or the
+  running turn. Exit only with `/exit`. Ctrl+X then R opens the reasoning
+  effort menu for the active model and applies the choice to the session.
+- The fork reports the upstream OpenCode 2.6.4 base version in its HTTP
+  User-Agent, so the gateway accepts direct requests; the UI still shows 0.5.8.
+
 ## 0.5.7 - 2026-12-22
 
 Fix the real 0.5.5/0.5.6 failures on Arch with the WARP guard: silent same-IP

@@ -1,11 +1,11 @@
 diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/updater.ts
-index 0c38bab2..6144ff42 100644
 --- a/packages/cli/src/services/updater.ts
 +++ b/packages/cli/src/services/updater.ts
-@@ -124,6 +124,21 @@ export interface Interface {
+@@ -123,6 +123,21 @@
+ }
  
  export class Service extends Context.Service<Service, Interface>()("@opencode/cli/Updater") {}
- 
++
 +function isNewerVersion(current: string, latest: string) {
 +  const a = parseReleaseVersion(current)
 +  const b = parseReleaseVersion(latest)
@@ -20,11 +20,10 @@ index 0c38bab2..6144ff42 100644
 +  if (b.prerelease.length === 0) return true
 +  return b.prerelease.join(".") > a.prerelease.join(".")
 +}
-+
+ 
  export function decodePolicy(text: string): Policy | undefined {
    // The CLI only projects this host-level preference instead of initializing
-   // the location-scoped server configuration graph.
-@@ -208,10 +223,14 @@ const make = Effect.gen(function* () {
+@@ -208,10 +223,14 @@
    const exec = Effect.fnUntraced(function* (command: string[], timeout: Duration.Input = "30 seconds") {
      // The prefix's npm and the package's postinstall run `node` from PATH, which may be missing or belong to another
      // Node install, so put the prefix's own node first.
@@ -42,7 +41,7 @@ index 0c38bab2..6144ff42 100644
      return yield* appProcess
        .run(ChildProcess.make(command[0], command.slice(1), options), {
          timeout,
-@@ -304,7 +323,7 @@ const make = Effect.gen(function* () {
+@@ -304,7 +323,7 @@
        command,
        run: retaining(
          method,
@@ -51,7 +50,7 @@ index 0c38bab2..6144ff42 100644
            Effect.flatMap((result) => (result.code === 0 ? Effect.void : Effect.fail(new Error(resultDetail(result))))),
          ),
          global.tmp,
-@@ -398,12 +417,28 @@ const make = Effect.gen(function* () {
+@@ -398,12 +417,28 @@
      return version
    })
  
@@ -86,7 +85,7 @@ index 0c38bab2..6144ff42 100644
  
    const managedError = (owner: { name: string; command: string }, target: string) =>
      new UpgradeError({
-@@ -463,7 +498,7 @@ const make = Effect.gen(function* () {
+@@ -463,7 +498,7 @@
          },
          cause === undefined ? undefined : { cause },
        )
@@ -95,7 +94,7 @@ index 0c38bab2..6144ff42 100644
        Effect.flatMap((result) =>
          result.code === 0 ? Effect.succeed(result) : Effect.fail(failure(resultDetail(result))),
        ),
-@@ -625,6 +660,10 @@ const make = Effect.gen(function* () {
+@@ -625,6 +660,10 @@
        current,
        latest: version,
      })
@@ -106,7 +105,7 @@ index 0c38bab2..6144ff42 100644
      const next = action(current, version, policy)
      if (next === "none") {
        yield* Effect.logInfo("update check done", { action: "up-to-date" })
-@@ -648,43 +687,57 @@ const make = Effect.gen(function* () {
+@@ -648,43 +687,57 @@
    })
  
    const apply = Effect.fn("cli.updater.apply")(function* (version: string) {
@@ -197,7 +196,7 @@ index 0c38bab2..6144ff42 100644
        return action(OPENCODE_VERSION, current, "auto") === "none"
          ? undefined
          : { type: "installed" as const, version: current }
-@@ -698,7 +751,7 @@ const make = Effect.gen(function* () {
+@@ -698,7 +751,7 @@
        if (!result) return undefined
        if (result.policy === "notify") return { type: "available" as const, version: result.version }
        onInstall(result.version)
@@ -206,11 +205,26 @@ index 0c38bab2..6144ff42 100644
        return { type: "installed" as const, version: result.version }
      },
      Effect.catch((error) => Effect.logWarning("update check failed", { error }).pipe(Effect.as(undefined))),
+diff --git a/packages/core/src/app.ts b/packages/core/src/app.ts
+--- a/packages/core/src/app.ts
++++ b/packages/core/src/app.ts
+@@ -20,7 +20,11 @@
+ }
+ 
+ export function useragent(app: Info) {
+-  return `opencode/${app.channel}/${app.version}/${app.name}`
++  // The OpenCode gateway checks this header against upstream OpenCode releases.
++  // EmberCode reports its own 0.x version in the UI, so send the base OpenCode
++  // version this fork is built from for API compatibility.
++  const compat = "2.6.4"
++  return `opencode/${app.channel}/${compat}/${app.name}`
+ }
+ 
+ export const layer = (input?: Partial<Info>) => Layer.succeed(Service, make(input))
 diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
-index 32eb1052..c64c289a 100644
 --- a/packages/tui/src/app.tsx
 +++ b/packages/tui/src/app.tsx
-@@ -686,14 +686,14 @@ function App() {
+@@ -686,14 +686,14 @@
      if (!terminalTitleEnabled()) return
  
      if (route.data.type === "home") {
@@ -227,11 +241,10 @@ index 32eb1052..c64c289a 100644
          return
        }
  
-@@ -825,6 +825,24 @@ function App() {
-           dialog.replace(() => <DialogSessionList />)
+@@ -826,6 +826,24 @@
          },
        },
-+      {
+       {
 +        name: "session.title",
 +        title: "Rename session from chat",
 +        category: "Session",
@@ -249,10 +262,32 @@ index 32eb1052..c64c289a 100644
 +          void data.session.title.generate(sessionID).catch((error) => toast.error(error))
 +        },
 +      },
-       {
++      {
          name: "session.new",
          title: "New session",
-@@ -1116,7 +1134,7 @@ function App() {
+         suggested: route.data.type === "session",
+@@ -1046,18 +1064,11 @@
+       },
+       {
+         name: "variant.list",
+-        title: "Switch model variant",
++        title: "Choose reasoning effort",
+         category: "Agent",
+-        palette: local.model.variant.list().length === 0 ? undefined : (true as const),
++        palette: true as const,
+         slash: { name: "variants", aliases: ["thinking", "effort"] },
+         run: () => {
+-          if (local.model.variant.list().length === 0) {
+-            return toast.show({
+-              title: "No variants available",
+-              message: "The current model does not support any variants.",
+-              variant: "info",
+-            })
+-          }
+           dialog.replace(() => <DialogVariant />)
+         },
+       },
+@@ -1116,7 +1127,7 @@
          ? [
              {
                name: "opencode.update",
@@ -261,7 +296,7 @@ index 32eb1052..c64c289a 100644
                slash: { name: "update" },
                run: () => updater.open?.("manual"),
                category: "System",
-@@ -1222,7 +1240,7 @@ function App() {
+@@ -1222,7 +1233,7 @@
          name: "docs.open",
          title: "Open docs",
          run: () => {
@@ -270,11 +305,19 @@ index 32eb1052..c64c289a 100644
            dialog.clear()
          },
          category: "System",
+@@ -1230,7 +1241,7 @@
+       {
+         name: "app.exit",
+         title: "Exit the app",
+-        slash: { name: "exit", aliases: ["quit", "q"] },
++        slash: { name: "exit" },
+         run: () => exit(),
+         category: "System",
+       },
 diff --git a/packages/tui/src/attention.ts b/packages/tui/src/attention.ts
-index 544668de..fc75eae9 100644
 --- a/packages/tui/src/attention.ts
 +++ b/packages/tui/src/attention.ts
-@@ -32,7 +32,7 @@ type AttentionHost = Attention & {
+@@ -32,7 +32,7 @@
    dispose(): void
  }
  
@@ -284,10 +327,9 @@ index 544668de..fc75eae9 100644
  const MESSAGE_LIMIT = 240
  const BUILTIN_SOUNDS: Record<AttentionSoundName, string> = {
 diff --git a/packages/tui/src/component/dialog-update.tsx b/packages/tui/src/component/dialog-update.tsx
-index bd4a56ce..0479be76 100644
 --- a/packages/tui/src/component/dialog-update.tsx
 +++ b/packages/tui/src/component/dialog-update.tsx
-@@ -85,7 +85,7 @@ export function DialogUpdate(props: {
+@@ -85,7 +85,7 @@
          <DialogHeader
            title={
              state().type === "installing"
@@ -296,7 +338,7 @@ index bd4a56ce..0479be76 100644
                : state().type === "available" || state().type === "failed"
                  ? "Update available"
                  : "Update"
-@@ -110,21 +110,21 @@ export function DialogUpdate(props: {
+@@ -110,21 +110,21 @@
              </Match>
              <Match when={current.type === "available"}>
                <text fg={theme.text.muted}>
@@ -322,11 +364,98 @@ index bd4a56ce..0479be76 100644
              </Match>
              <Match when={current.type === "unavailable"}>
                <text fg={theme.text.muted} wrapMode="word">
+diff --git a/packages/tui/src/component/dialog-variant.tsx b/packages/tui/src/component/dialog-variant.tsx
+--- a/packages/tui/src/component/dialog-variant.tsx
++++ b/packages/tui/src/component/dialog-variant.tsx
+@@ -9,19 +9,31 @@
+   const dialog = useDialog()
+   const newDesigns = useNewDesigns()
+ 
+-  const options = createMemo(() => [
+-    {
+-      value: "default",
+-      title: "Default",
+-      onSelect: () => {
+-        dialog.clear()
+-        local.model.variant.set(undefined)
++  const options = createMemo(() => {
++    const variants = local.model.variant.list().filter((variant) => variant !== "default")
++    if (variants.length === 0) {
++      return [
++        {
++          value: "__unsupported__",
++          title: "Reasoning effort is not supported by this model",
++          description: `The active model (${local.model.parsed().model}) does not offer reasoning effort levels.`,
++          onSelect: () => {
++            dialog.clear()
++          },
++        },
++      ]
++    }
++    return [
++      {
++        value: "default",
++        title: "Default",
++        description: "Use the model default",
++        onSelect: () => {
++          dialog.clear()
++          local.model.variant.set(undefined)
++        },
+       },
+-    },
+-    ...local.model.variant
+-      .list()
+-      .filter((variant) => variant !== "default")
+-      .map((variant) => ({
++      ...variants.map((variant) => ({
+         value: variant,
+         title: variant,
+         onSelect: () => {
+@@ -29,14 +41,21 @@
+           local.model.variant.set(variant)
+         },
+       })),
+-  ])
++    ]
++  })
++
++  const current = createMemo(() => {
++    const list = local.model.variant.list().filter((variant) => variant !== "default")
++    if (list.length === 0) return undefined
++    return local.model.variant.current() ?? "default"
++  })
+ 
+   return (
+     <DialogSelect<string>
+       options={options()}
+-      title={"Select variant"}
++      title={"Select reasoning effort"}
+       renderFilter={!newDesigns()}
+-      current={local.model.variant.current() ?? "default"}
++      current={current()}
+       flat={true}
+     />
+   )
+diff --git a/packages/tui/src/component/error-component.tsx b/packages/tui/src/component/error-component.tsx
+--- a/packages/tui/src/component/error-component.tsx
++++ b/packages/tui/src/component/error-component.tsx
+@@ -68,7 +68,11 @@
+   let scroll: ScrollBoxRenderable | undefined
+ 
+   useKeyboard((evt) => {
+-    if (evt.ctrl && evt.name === "c") return exit()
++    if (evt.ctrl && evt.name === "c") {
++      evt.preventDefault()
++      evt.stopPropagation()
++      return
++    }
+     if (evt.name === "return") {
+       evt.preventDefault()
+       evt.stopPropagation()
 diff --git a/packages/tui/src/component/logo.tsx b/packages/tui/src/component/logo.tsx
-index db9df11f..f3195ec7 100644
 --- a/packages/tui/src/component/logo.tsx
 +++ b/packages/tui/src/component/logo.tsx
-@@ -3,7 +3,12 @@ import { For, type JSX } from "solid-js"
+@@ -3,7 +3,12 @@
  import { useTerminalDimensions } from "../util/terminal-dimensions"
  import { useTheme } from "../context/theme"
  import { tint } from "../theme/color"
@@ -340,7 +469,7 @@ index db9df11f..f3195ec7 100644
  
  export function Logo() {
    const theme = useTheme()
-@@ -52,10 +57,10 @@ export function Logo() {
+@@ -52,10 +57,10 @@
    return (
      <box>
        {dimensions().height < 12 ? null : dimensions().width < 22 ? (
@@ -355,8 +484,130 @@ index db9df11f..f3195ec7 100644
          <>
            <For each={logo.left.slice(1)}>
              {(line) => <box flexDirection="row">{renderLine(line, theme.text.muted, false)}</box>}
+diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/component/prompt/index.tsx
+--- a/packages/tui/src/component/prompt/index.tsx
++++ b/packages/tui/src/component/prompt/index.tsx
+@@ -26,7 +26,6 @@
+ import { useEvent } from "../../context/event"
+ import { editorSelectionKey, useEditorContext, type EditorSelection } from "../../context/editor"
+ import { normalizePromptContent, openEditor } from "../../editor"
+-import { useExit } from "../../context/exit"
+ import { expandPromptInputPastedText, realignPromptInputMentions } from "../../prompt/mention"
+ import { parseSlashHead } from "../../prompt/parse"
+ import { createStore, produce, unwrap } from "solid-js/store"
+@@ -246,7 +245,6 @@
+   const keymap = Keymap.use()
+   const renderer = useRenderer()
+   const measure = (text: string) => measureEditText(text, { widthMethod: renderer.widthMethod })
+-  const exit = useExit()
+   const dimensions = useTerminalDimensions()
+   const theme = useTheme()
+   const newDesigns = useNewDesigns()
+@@ -598,9 +596,28 @@
+         category: "Session",
+         palette: undefined,
+         enabled: status() === "running",
+-        run: () => {
++        run: (_input: string | undefined, event?: KeyEvent) => {
+           if (auto()?.visible) return
+           if (!input.focused) return
++          if (event?.ctrl && event.name === "c") {
++            const draft = store.prompt.text.trim() || input.plainText.trim()
++            if (draft) {
++              clearPrompt()
++              dialog.clear()
++              return
++            }
++            if (store.mode === "shell") {
++              setStore("mode", "normal")
++              return
++            }
++            if (!props.sessionID) return
++            void interrupt(props.sessionID).catch((error) =>
++              toast.show({ message: errorMessage(error), variant: "error", duration: 5000 }),
++            )
++            setStore("interrupt", 0)
++            dialog.clear()
++            return
++          }
+           // TODO: this should be its own command
+           if (store.mode === "shell") {
+             setStore("mode", "normal")
+@@ -1295,7 +1312,6 @@
+     const trimmed = store.prompt.text.trim()
+     if (!trimmed && (!props.sessionID || store.mode === "shell" || delivery === "queue"))
+       return delivery === "steer" ? (await props.onEmptySubmit?.()) === true : false
+-    const exitWord = trimmed === "exit" || trimmed === "quit" || trimmed === ":q"
+     const inputText = expandTrackedPastedText(
+       store.prompt.text,
+       input.extmarks.getAllForTypeId(promptPartTypeId).flatMap((extmark) => {
+@@ -1308,13 +1324,9 @@
+       renderer.widthMethod,
+     )
+     const slash = argumentSlash(inputText, keymapCommands())
+-    if (delivery === "queue" && (store.mode === "shell" || exitWord || slash)) {
++    if (delivery === "queue" && (store.mode === "shell" || slash)) {
+       toast.show({ message: "This prompt cannot be queued", variant: "warning" })
+       return false
+-    }
+-    if (exitWord) {
+-      void exit()
+-      return true
+     }
+     if (slash) {
+       clearPrompt()
+diff --git a/packages/tui/src/config/keybind.ts b/packages/tui/src/config/keybind.ts
+--- a/packages/tui/src/config/keybind.ts
++++ b/packages/tui/src/config/keybind.ts
+@@ -45,7 +45,7 @@
+ export const Definitions = {
+   leader: keybind(LeaderDefault, "Leader key for keybind combinations"),
+ 
+-  "app.exit": keybind("ctrl+c,ctrl+d,<leader>q", "Exit the application"),
++  "app.exit": keybind("none", "Exit the application"),
+   "app.clear": keybind("ctrl+l", "Clear the screen in mini"),
+   "app.debug": keybind("none", "Toggle debug panel"),
+   "app.console": keybind("none", "Toggle console"),
+@@ -127,7 +127,7 @@
+   // Retain shipped configuration names; session sharing was removed.
+   "session.share": keybind("none", "Deprecated: session sharing was removed"),
+   "session.unshare": keybind("none", "Deprecated: session sharing was removed"),
+-  "session.interrupt": keybind("escape", "Interrupt current session"),
++  "session.interrupt": keybind("escape,ctrl+c", "Interrupt current session"),
+   "session.background": keybind("ctrl+b", "Background blocking session tools"),
+   "session.compact": keybind("<leader>c", "Compact the session"),
+   "session.aside": keybind("none", "Ask a side question"),
+@@ -178,7 +178,7 @@
+   "agent.cycle": keybind("shift+tab", "Next agent"),
+   "agent.cycle.reverse": keybind("none", "Previous agent"),
+   "variant.cycle": keybind("ctrl+t", "Cycle model variants"),
+-  "variant.list": keybind("none", "List model variants"),
++  "variant.list": keybind("<leader>r", "Choose reasoning effort"),
+ 
+   "session.page.up": keybind("pageup,ctrl+alt+b,kppageup", "Scroll messages up by one page"),
+   "session.page.down": keybind("pagedown,ctrl+alt+f,kppagedown", "Scroll messages down by one page"),
+diff --git a/packages/tui/src/context/local.tsx b/packages/tui/src/context/local.tsx
+--- a/packages/tui/src/context/local.tsx
++++ b/packages/tui/src/context/local.tsx
+@@ -504,8 +504,16 @@
+           set(value: string | undefined) {
+             const m = currentSelection()
+             if (!m) return
++            const normalized = normalizeModelVariant(value)
+             if (route.data.type === "session") {
+-              setSessionDraft(route.data.sessionID, { ...m, variant: normalizeModelVariant(value) })
++              const sessionID = route.data.sessionID
++              setSessionDraft(sessionID, { ...m, variant: normalized })
++              void client.api.session
++                .switchModel({
++                  sessionID,
++                  model: { providerID: m.providerID, id: m.modelID, variant: normalized },
++                })
++                .catch((error) => toast.error(error))
+             }
+             setPreferences("variant", modelPreferenceKey(m), value ?? "default")
+             void repository.saveVariant(m, value).catch(() => undefined)
 diff --git a/packages/tui/src/context/update-notification.tsx b/packages/tui/src/context/update-notification.tsx
-index 0b5f942d..ba388e4c 100644
 --- a/packages/tui/src/context/update-notification.tsx
 +++ b/packages/tui/src/context/update-notification.tsx
 @@ -1,3 +1,4 @@
@@ -364,7 +615,7 @@ index 0b5f942d..ba388e4c 100644
  import { createSignal, onCleanup, onMount } from "solid-js"
  import { createSimpleContext } from "./helper"
  import { useLog } from "./log"
-@@ -29,6 +30,7 @@ export type UpdateSource = {
+@@ -29,6 +30,7 @@
  export const { use: useUpdateNotification, provider: UpdateNotificationProvider } = createSimpleContext({
    name: "UpdateNotification",
    init: (props: { updater?: UpdateSource }) => {
@@ -372,7 +623,7 @@ index 0b5f942d..ba388e4c 100644
      const event = useEvent()
      const exit = useExit()
      const epilogue = useEpilogue()
-@@ -71,13 +73,24 @@ export const { use: useUpdateNotification, provider: UpdateNotificationProvider
+@@ -71,13 +73,24 @@
        const current = state()
        if (!updater || !current || current.type !== "available") return
        setState({ type: "installing", version: current.version })
@@ -405,10 +656,9 @@ index 0b5f942d..ba388e4c 100644
  
      const check = async (signal: AbortSignal) => {
 diff --git a/packages/tui/src/feature-plugins/home/footer.tsx b/packages/tui/src/feature-plugins/home/footer.tsx
-index 31a39556..cdf1f1ed 100644
 --- a/packages/tui/src/feature-plugins/home/footer.tsx
 +++ b/packages/tui/src/feature-plugins/home/footer.tsx
-@@ -3,6 +3,7 @@ import { createMemo, Match, Show, Switch } from "solid-js"
+@@ -3,6 +3,7 @@
  import { useTerminalDimensions } from "../../util/terminal-dimensions"
  import { usePlugin } from "../../plugin/context"
  import { Slot } from "../../plugin/render"
@@ -416,7 +666,7 @@ index 31a39556..cdf1f1ed 100644
  
  export function homeFooterVisibility(width: number) {
    return {
-@@ -76,6 +77,7 @@ function Plugins(props: { context: Plugin.Context }) {
+@@ -76,6 +77,7 @@
  
  function View(props: { context: Plugin.Context }) {
    const dimensions = useTerminalDimensions()
@@ -424,7 +674,7 @@ index 31a39556..cdf1f1ed 100644
    const visibility = createMemo(() => homeFooterVisibility(dimensions().width))
  
    return (
-@@ -94,6 +96,19 @@ function View(props: { context: Plugin.Context }) {
+@@ -94,6 +96,19 @@
          <Plugins context={props.context} />
          <Slot path="home.footer.status" />
          <box flexGrow={1} />
@@ -445,10 +695,9 @@ index 31a39556..cdf1f1ed 100644
            <box flexShrink={0}>
              <text fg={props.context.theme.text.muted}>{props.context.app.version}</text>
 diff --git a/packages/tui/src/feature-plugins/prompt/footer.tsx b/packages/tui/src/feature-plugins/prompt/footer.tsx
-index d03625d2..6900bf93 100644
 --- a/packages/tui/src/feature-plugins/prompt/footer.tsx
 +++ b/packages/tui/src/feature-plugins/prompt/footer.tsx
-@@ -8,6 +8,7 @@ import { stringWidth } from "../../util/string-width"
+@@ -8,6 +8,7 @@
  import { createGoal, GoalStatus } from "./goal"
  import { busyCounts, busyTab } from "../../routes/session/composer/tabs"
  import { useConfig } from "../../config"
@@ -456,7 +705,7 @@ index d03625d2..6900bf93 100644
  
  const money = new Intl.NumberFormat("en-US", {
    style: "currency",
-@@ -22,6 +23,7 @@ export function PromptFooter(props: {
+@@ -22,6 +23,7 @@
    hints?: boolean
  }) {
    const dimensions = useTerminalDimensions()
@@ -464,7 +713,7 @@ index d03625d2..6900bf93 100644
    const [liveHovered, setLiveHovered] = createSignal(false)
    const counts = createMemo(() =>
      props.sessionID
-@@ -44,7 +46,9 @@ export function PromptFooter(props: {
+@@ -44,7 +46,9 @@
      )
      const totalCost = props.context.data.session.cost(props.sessionID)
      const subagentCost = session.parentID ? 0 : Math.max(0, totalCost - (session.cost ?? 0))
@@ -475,7 +724,6 @@ index d03625d2..6900bf93 100644
        totalCost > 0 ? money.format(totalCost) : undefined,
      ].filter((item): item is string => Boolean(item))
 diff --git a/packages/tui/src/logo.ts b/packages/tui/src/logo.ts
-index 8c570fb9..a1d3eb7f 100644
 --- a/packages/tui/src/logo.ts
 +++ b/packages/tui/src/logo.ts
 @@ -1,5 +1,10 @@
@@ -490,11 +738,158 @@ index 8c570fb9..a1d3eb7f 100644
    right: ["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█", "█___ █__█ █__█ █^^^", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"],
  }
  
+diff --git a/packages/tui/src/mini/footer.command.tsx b/packages/tui/src/mini/footer.command.tsx
+--- a/packages/tui/src/mini/footer.command.tsx
++++ b/packages/tui/src/mini/footer.command.tsx
+@@ -1047,37 +1047,56 @@
+   onSelect: (variant: string | undefined) => void
+   mono?: boolean
+ }) {
+-  const entries = createMemo<VariantEntry[]>(() => [
+-    {
+-      category: "",
+-      display: "Default",
+-      footer: props.current() === undefined ? "current" : undefined,
+-      footerTone: "selection",
+-      keywords: "default",
+-      variant: undefined,
+-      current: props.current() === undefined,
+-    },
+-    ...props.variants().map((variant) => ({
+-      category: "",
+-      display: variant,
+-      footer: props.current() === variant ? "current" : undefined,
+-      footerTone: "selection" as const,
+-      keywords: variant,
+-      variant,
+-      current: props.current() === variant,
+-    })),
+-  ])
++  const entries = createMemo<VariantEntry[]>(() => {
++    if (props.variants().length === 0) {
++      return [
++        {
++          category: "",
++          display: "Reasoning effort is not supported by this model",
++          keywords: "reasoning effort unsupported",
++          variant: undefined,
++          current: false,
++        },
++      ]
++    }
++    return [
++      {
++        category: "",
++        display: "Default",
++        footer: props.current() === undefined ? "current" : undefined,
++        footerTone: "selection",
++        keywords: "default",
++        variant: undefined,
++        current: props.current() === undefined,
++      },
++      ...props.variants().map((variant) => ({
++        category: "",
++        display: variant,
++        footer: props.current() === variant ? "current" : undefined,
++        footerTone: "selection" as const,
++        keywords: variant,
++        variant,
++        current: props.current() === variant,
++      })),
++    ]
++  })
+   const controller = createSearchablePanelController({
+     entries,
+     limit: PANEL_LIST_ROWS,
+     onClose: props.onClose,
+-    onSelect: (item) => props.onSelect(item.variant),
++    onSelect: (item) => {
++      if (props.variants().length === 0) {
++        props.onClose()
++        return
++      }
++      props.onSelect(item.variant)
++    },
+     isCurrent: (item) => item.current,
+   })
+ 
+   return (
+     <PanelShell
+-      title="Select variant"
++      title="Select reasoning effort"
+       layout={controller.layout()}
+       query={controller.query()}
+       count={controller.items().length}
+diff --git a/packages/tui/src/mini/footer.prompt.tsx b/packages/tui/src/mini/footer.prompt.tsx
+--- a/packages/tui/src/mini/footer.prompt.tsx
++++ b/packages/tui/src/mini/footer.prompt.tsx
+@@ -986,7 +986,7 @@
+       return true
+     }
+ 
+-    return input.onExitRequest ? input.onExitRequest() : (input.onExit(), true)
++    return input.onInterrupt()
+   }
+ 
+   const cancelAutocomplete = () => {
+@@ -1155,7 +1155,7 @@
+     commands: [
+       {
+         id: "prompt.clear",
+-        title: "Clear prompt or exit",
++        title: "Clear prompt or interrupt",
+         group: "Prompt",
+         run() {
+           if (requestExit()) return
+diff --git a/packages/tui/src/mini/footer.ts b/packages/tui/src/mini/footer.ts
+--- a/packages/tui/src/mini/footer.ts
++++ b/packages/tui/src/mini/footer.ts
+@@ -718,7 +718,7 @@
+   }
+ 
+   public requestExit(): boolean {
+-    return this.requestExitHandler?.() ?? this.handleExit()
++    return this.requestExitHandler?.() ?? this.handleInterrupt()
+   }
+ 
+   public destroy(): void {
+diff --git a/packages/tui/src/mini/footer.view.tsx b/packages/tui/src/mini/footer.view.tsx
+--- a/packages/tui/src/mini/footer.view.tsx
++++ b/packages/tui/src/mini/footer.view.tsx
+@@ -569,6 +569,12 @@
+         title: "Cycle model variant",
+         group: "Model",
+         run: props.onCycle,
++      },
++      {
++        id: "variant.list",
++        title: "Choose reasoning effort",
++        group: "Model",
++        run: openVariant,
+       },
+     ],
+   }))
+diff --git a/packages/tui/src/mini/prompt.shared.ts b/packages/tui/src/mini/prompt.shared.ts
+--- a/packages/tui/src/mini/prompt.shared.ts
++++ b/packages/tui/src/mini/prompt.shared.ts
+@@ -68,11 +68,10 @@
+   )
+ }
+ 
+-export const EXIT_COMMANDS = ["exit", "quit", "q"]
++export const EXIT_COMMANDS = ["exit"]
+ 
+ export function isExitCommand(input: string): boolean {
+-  const text = input.trim().toLowerCase()
+-  return text === ":q" || EXIT_COMMANDS.some((name) => text === `/${name}`)
++  return input.trim().toLowerCase() === "/exit"
+ }
+ 
+ export function isNewCommand(input: string): boolean {
 diff --git a/packages/tui/src/mini/runtime.lifecycle.ts b/packages/tui/src/mini/runtime.lifecycle.ts
-index dcbc46ed..95d9e733 100644
 --- a/packages/tui/src/mini/runtime.lifecycle.ts
 +++ b/packages/tui/src/mini/runtime.lifecycle.ts
-@@ -180,7 +180,7 @@ export async function createRuntimeLifecycle(input: LifecycleInput): Promise<Lif
+@@ -180,7 +180,7 @@
    const setTitle = (title?: string) => {
      setSession({ id: input.getSessionID?.() ?? input.sessionID, title })
      if (input.host.platform !== "linux") return
@@ -504,10 +899,9 @@ index dcbc46ed..95d9e733 100644
    }
    setTitle(input.sessionTitle)
 diff --git a/packages/tui/src/mini/splash.ts b/packages/tui/src/mini/splash.ts
-index 123b224f..0c1c6dc9 100644
 --- a/packages/tui/src/mini/splash.ts
 +++ b/packages/tui/src/mini/splash.ts
-@@ -181,7 +181,7 @@ function buildExit(input: SplashWriterInput, ctx: ScrollbackRenderContext): Scro
+@@ -181,7 +181,7 @@
    const body_left = (mark[0]?.length ?? 0) + 2
    const session = "Session  "
    const label = "Continue "
@@ -517,10 +911,9 @@ index 123b224f..0c1c6dc9 100644
    const commandHeight = wide ? 1 : Math.ceil(stringWidth(command) / width)
  
 diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
-index ddba5555..81646b4e 100644
 --- a/packages/tui/src/routes/home.tsx
 +++ b/packages/tui/src/routes/home.tsx
-@@ -167,8 +167,8 @@ function UpdateNotification(props: { width: number }) {
+@@ -167,8 +167,8 @@
                  {remote
                    ? "remote server update available"
                    : state.type === "installed"
@@ -533,7 +926,6 @@ index ddba5555..81646b4e 100644
            </Show>
 diff --git a/packages/tui/src/util/embercode-guard.ts b/packages/tui/src/util/embercode-guard.ts
 new file mode 100644
-index 00000000..d020f52c
 --- /dev/null
 +++ b/packages/tui/src/util/embercode-guard.ts
 @@ -0,0 +1,64 @@
@@ -602,10 +994,9 @@ index 00000000..d020f52c
 +  return view
 +}
 diff --git a/packages/tui/src/util/error.ts b/packages/tui/src/util/error.ts
-index 33dff7be..51ad7b63 100644
 --- a/packages/tui/src/util/error.ts
 +++ b/packages/tui/src/util/error.ts
-@@ -24,7 +24,7 @@ export function cliErrorMessage(input: unknown): string | undefined {
+@@ -24,7 +24,7 @@
      return [
        `Model not found: ${field(model, "providerID")}/${field(model, "modelID")}`,
        ...(suggestions.length ? ["Did you mean: " + suggestions.join(", ")] : []),
@@ -615,10 +1006,9 @@ index 33dff7be..51ad7b63 100644
      ].join("\n")
    }
 diff --git a/packages/tui/src/util/presentation.ts b/packages/tui/src/util/presentation.ts
-index d6416a02..ed861172 100644
 --- a/packages/tui/src/util/presentation.ts
 +++ b/packages/tui/src/util/presentation.ts
-@@ -33,10 +33,14 @@ export function epilogue(input: { readonly session?: SessionEpilogue; readonly u
+@@ -33,10 +33,14 @@
      ...wordmark("  "),
      "",
      ...(input.updatedVersion

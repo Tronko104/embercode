@@ -125,8 +125,9 @@ test("createVpnGate fetches the list once and hands out different servers", asyn
   })
   const first = await gate.next()
   const second = await gate.next()
-  assert.equal(first.index, 0)
-  assert.equal(first.ip, "3.3.3.3")
+  // The 0.5.8 gate tries the lesser-known servers at the bottom of the list first.
+  assert.equal(first.index, 2)
+  assert.equal(first.ip, "1.1.1.1")
   assert.equal(second.index, 1)
   assert.equal(second.ip, "2.2.2.2")
   assert.equal(fetches, 1)
