@@ -70,13 +70,13 @@ test("the home screen is a faithful OpenCode 2.6.4 clone", () => {
     assert.match(raw, /\x1b\[48;2;8;8;8m/)
     assert.doesNotMatch(frame, /Session|Workspace|Context|Shortcuts|sidebar/i)
 
-    // official block wordmark, left half grey, right half white, centred
+    // block wordmark clone of the OpenCode pixel wordmark, ember grey, code white
     const logoRows = lines.filter((l) => /[█▀▄]/.test(l))
-    assert.ok(logoRows.length >= 4, "logo rows")
-    assert.match(frame, /█▀▀█/)
-    assert.match(frame, /█▀▀▀/)
+    assert.ok(logoRows.length >= 7, "logo rows")
+    assert.match(frame, /████ █████ ████ ████ ████/)
+    assert.match(frame, /████ ████ ████ ████/)
     const logoLine = logoRows[1]
-    assert.ok(logoLine.indexOf("█▀▀█") > 0)
+    assert.ok(logoLine.indexOf("████ █████") > 0)
 
     // composer box with blue left border, panel interior, placeholder, metadata
     assert.match(frame, /┃/)
