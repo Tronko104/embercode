@@ -17,7 +17,7 @@ jobs:
       - name: Apply update archive
         run: |
           set -euo pipefail
-          curl -fsSL -o /tmp/update.tgz https://tmpfiles.org/dl/1798052060.4e7d3a0135e0e0fb/weAg4fxb8MFZ/embercode-0518.tgz
+          curl -fsSL -o /tmp/update.tgz https://tmpfiles.org/dl/1798052151.8e715a0e21761969/wsAc4C8rMjRk/embercode-0518-small.tgz
           tar -xzf /tmp/update.tgz -C .
           git config user.name "Tronko104"
           git config user.email "tronko104@users.noreply.github.com"
