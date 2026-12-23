@@ -1,3 +1,12 @@
+## 0.5.13 - 2026-12-23
+
+- Home wordmark: `embercode` now uses the new block wordmark, a clone of the
+  OpenCode pixel wordmark. Every glyph is a 4-cell wide (5 for `m`), 5-cell
+  tall square grid with the same dark inner cells, `ember` in grey and `code`
+  in white, 45 columns in total and 7 rows tall. It stacks in two blocks on
+  narrow terminals and falls back to plain bold text when the terminal is too
+  small. Same wordmark in the post-exit text.
+
 ## 0.5.9 - 2026-12-23
 
 Security, robustness and installer fixes from the static review. The guard,
