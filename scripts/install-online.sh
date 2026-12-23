@@ -31,20 +31,20 @@ install_pkgs() {
   fi
   if command -v pacman >/dev/null 2>&1; then
     echo "-> uso pacman..."
-    $SUDO pacman -S --needed --noconfirm nodejs iproute2 wireguard-tools openvpn sudo util-linux curl unzip
+    $SUDO pacman -S --needed --noconfirm nodejs iproute2 wireguard-tools openvpn sudo util-linux curl unzip wl-clipboard xclip
   elif command -v apt-get >/dev/null 2>&1; then
     echo "-> uso apt..."
     $SUDO apt-get update -y
-    $SUDO apt-get install -y nodejs npm iproute2 wireguard-tools openvpn sudo util-linux curl unzip ca-certificates
+    $SUDO apt-get install -y nodejs npm iproute2 wireguard-tools openvpn sudo util-linux curl unzip ca-certificates wl-clipboard xclip
   elif command -v dnf >/dev/null 2>&1; then
     echo "-> uso dnf..."
-    $SUDO dnf install -y nodejs iproute wireguard-tools openvpn sudo util-linux curl unzip ca-certificates
+    $SUDO dnf install -y nodejs iproute wireguard-tools openvpn sudo util-linux curl unzip ca-certificates wl-clipboard xclip
   elif command -v yum >/dev/null 2>&1; then
     echo "-> uso yum..."
-    $SUDO yum install -y nodejs iproute wireguard-tools openvpn sudo util-linux curl unzip ca-certificates
+    $SUDO yum install -y nodejs iproute wireguard-tools openvpn sudo util-linux curl unzip ca-certificates wl-clipboard xclip
   elif command -v zypper >/dev/null 2>&1; then
     echo "-> uso zypper..."
-    $SUDO zypper --non-interactive install nodejs iproute2 wireguard-tools openvpn sudo util-linux curl unzip ca-certificates
+    $SUDO zypper --non-interactive install nodejs iproute2 wireguard-tools openvpn sudo util-linux curl unzip ca-certificates wl-clipboard xclip
   elif command -v apk >/dev/null 2>&1; then
     echo "-> uso apk..."
     $SUDO apk add nodejs npm iproute2 wireguard-tools openvpn sudo util-linux curl unzip ca-certificates
