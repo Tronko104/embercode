@@ -67,6 +67,11 @@ if [ -f "$KEYBIND_PATCH" ] && ! grep -q "<leader>s,<leader>l" "$SRC/packages/tui
   echo "-> applico la patch EmberCode update fix + tasti..." >&2
   (cd "$SRC" && patch -p1 --forward < "$KEYBIND_PATCH")
 fi
+OAUTH_PATCH="$DIR/fork/patches/0009-oauth-dialog-keep-attempt.patch"
+if [ -f "$OAUTH_PATCH" ] && ! grep -q "EmberCode: closing the dialog must not kill the pending attempt" "$SRC/packages/tui/src/component/dialog-integration.tsx"; then
+  echo "-> applico la patch EmberCode OAuth dialog..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$OAUTH_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in

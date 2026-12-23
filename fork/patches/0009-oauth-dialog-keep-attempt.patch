@@ -1,0 +1,67 @@
+--- a/packages/tui/src/component/dialog-integration.tsx
++++ b/packages/tui/src/component/dialog-integration.tsx
+@@ -783,7 +783,6 @@
+   const newDesigns = useNewDesigns()
+   const theme = useTheme().surface("dialog")
+   let timer: ReturnType<typeof setTimeout> | undefined
+-  let settled = false
+   let disposed = false
+ 
+   const open = () => {
+@@ -827,6 +826,8 @@
+     ],
+   }))
+ 
++  let retryDelay = 500
++
+   const poll = () => {
+     void client.api.integration.oauth
+       .status({
+@@ -836,12 +837,12 @@
+       })
+       .then((result) => {
+         if (disposed) return
++        retryDelay = 500
+         const status = result.data
+         if (status.status === "pending") {
+           timer = setTimeout(poll, 500)
+           return
+         }
+-        settled = true
+         if (status.status === "complete") {
+           void connected(props.integration, props.location, data, dialog, toast, props.onConnected)
+           return
+@@ -851,12 +852,14 @@
+       })
+       .catch((cause) => {
+         if (disposed) return
+-        // The attempt outlives its integration's registration, which is missing while plugins load or reload.
+-        if (isIntegrationNotFoundError(cause) && Date.now() < props.attempt.time.expires) {
+-          timer = setTimeout(poll, 500)
++        // EmberCode: a failed status check or a missing registration (plugins loading/reloading)
++        // doesn't end the attempt. Retry with backoff until the attempt expires instead of
++        // closing the dialog, which would cancel the loopback callback server.
++        if (Date.now() < props.attempt.time.expires) {
++          timer = setTimeout(poll, retryDelay)
++          retryDelay = Math.min(retryDelay * 2, 5000)
+           return
+         }
+-        // A failed status check doesn't end the attempt, so closing still cancels it.
+         toast.show({ variant: "error", message: errorMessage(cause) })
+         dialog.clear()
+       })
+@@ -869,12 +872,8 @@
+   onCleanup(() => {
+     disposed = true
+     if (timer) clearTimeout(timer)
+-    if (settled) return
+-    void client.api.integration.oauth.cancel({
+-      integrationID: props.integration.id,
+-      attemptID: props.attempt.attemptID,
+-      location: locationQuery(props.location),
+-    })
++    // EmberCode: closing the dialog must not kill the pending attempt (its loopback callback server).
++    // The server expires unfinished attempts on its own after attemptLifetime (10 minutes).
+   })
+ 
+   return (
