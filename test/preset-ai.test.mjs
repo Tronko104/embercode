@@ -71,7 +71,7 @@ test("buildPresetPrompt includes catalog, context window and search results", ()
   })
   for (const text of [
     "deepseek-v4.1-flash-free",
-    "contesto: 128k token",
+    "context: 128k tokens",
     "reasoning",
     "Artificial Analysis",
     "https://artificialanalysis.ai",
@@ -181,4 +181,20 @@ test("runPresetAi rejects an unknown model", async () => {
 test("buildPresetCliArgs reads --model", () => {
   assert.deepEqual(buildPresetCliArgs(["--model", "opencode/big-pickle"]), { model: "opencode/big-pickle" })
   assert.deepEqual(buildPresetCliArgs([]), {})
+})
+
+test("preset AI UI is English, has no emoji and runs the helper with node", async () => {
+  const fs = await import("node:fs")
+  const omo = fs.readFileSync("lib/omo-patch.mjs", "utf8")
+  const ai = fs.readFileSync("lib/preset-ai.mjs", "utf8")
+  assert.ok(omo.includes('cp.execFile(process.env.EMBERCODE_NODE || \\"node\\"'))
+  assert.ok(!omo.includes("process.execPath"))
+  for (const bad of ["🤖", "✏️", "Rigenera", "Modelli non", "Crea preset", "Nessun modello", "Importazione fallita", "Esportazione fallita"]) {
+    assert.ok(!omo.includes(bad), `unexpected ${bad}`)
+  }
+  for (const bad of ["contesto:", "italiano", "Sei il configuratore", "Valuta i modelli", "Rispondi SOLO"]) {
+    assert.ok(!ai.includes(bad), `unexpected ${bad}`)
+  }
+  assert.ok(ai.includes("context: ${ctx}"))
+  assert.ok(ai.includes("Reply ONLY with a valid JSON object"))
 })
