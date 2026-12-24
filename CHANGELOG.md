@@ -1,3 +1,26 @@
+## 0.5.24 - 2026-12-24
+
+- `embercode pair` and `embercode pair --remote` (plus the fork options `--yes`
+  and `--url`) now work through the EmberCode wrapper. The exact arguments are
+  forwarded to the fork binary inside the network guard instead of being
+  treated as a folder (`folder not found: pair`). The pairing server and the
+  `--remote` OpenTunnel tunnel run in the isolated namespace and use the guard
+  exit (WARP/VPN Gate/Tor/Riseup), so the real IP is never exposed.
+- Local `pair` links: the root helper forwards the pairing service port on the
+  host `127.0.0.1` into the namespace (same relay as OAuth loopback, no 15
+  minute expiry). After the fork prints the link/QR the wrapper keeps the guard
+  alive while the service runs; Ctrl+C stops the service and closes the tunnel.
+  On cleanup the root helper also kills any remaining process in the namespace
+  (`ip netns pids`) before deleting it.
+- New EmberCode logo: the two thick square brackets with rounded outer corner
+  blocks from the brand image replace the old block wordmark in the TUI home
+  header, exit epilogue, mini splash, standalone TUI renderer and README
+  (`docs/logo.svg`). The 12x6 block-cell mark uses the theme text colour (day
+  and night), keeps bold `embercode` next to it, stacks on narrow terminals and
+  falls back to plain bold `embercode` below 22 columns.
+- Fork patch `0012-embercode-brackets-logo.patch`; release workflow now runs
+  the unit tests before building the fork binary.
+
 ## 0.5.23 - 2026-12-24
 
 - Wordmark: `embercode` is now shorter and wider (6 rows, square pixels) so it

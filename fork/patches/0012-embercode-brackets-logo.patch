@@ -1,0 +1,89 @@
+--- a/packages/tui/src/logo.ts
++++ b/packages/tui/src/logo.ts
+@@ -1,23 +1,23 @@
+ export const logo = {
+   left: [
+-    "                    ██                        ",
+-    "████████ ██████████ ████████ ████████ ████████",
+-    "██    ██ ██  ██  ██ ██    ██ ██    ██ ██    ██",
+-    "████████ ██  ██  ██ ██____██ ████████ ██      ",
+-    "██______ ██__██__██ ██____██ ██______ ██____  ",
+-    "████████ ██__██__██ ████████ ████████ ██____  ",
++    "  ▗█▖  ▗█▖  ",
++    "██        ██",
++    "██        ██",
++    "██        ██",
++    "██        ██",
++    "  ▝█▘  ▝█▘  ",
+   ],
+   right: [
+-    "                                   ",
+-    "████████ ████████ ████████ ████████",
+-    "██       ██    ██ ██    ██ ██    ██",
+-    "██______ ██____██ ██____██ ████████",
+-    "██______ ██____██ ██____██ ██______",
+-    "████████ ████████ ████████ ████████",
++    "         ",
++    "         ",
++    "embercode",
++    "         ",
++    "         ",
++    "         ",
+   ],
+ }
+ 
+ export const go = {
+-  left: ["    ", "█▀▀▀", "█_^█", "▀▀▀▀"],
+-  right: ["    ", "█▀▀█", "█__█", "▀▀▀▀"],
++  left: ["      ", "██  ██", "█    █", "██  ██"],
++  right: ["      ", "██  ██", "█    █", "██  ██"],
+ }
+--- a/packages/tui/src/component/logo.tsx
++++ b/packages/tui/src/component/logo.tsx
+@@ -10,6 +10,10 @@
+   1 +
+   Math.max(...logo.right.map((line) => Array.from(line).length))
+ 
++// EmberCode: the wordmark is one centred text row; keep only non-empty rows
++// when the logo is stacked vertically on narrow terminals.
++const wordRows = logo.right.filter((line) => line.trim().length > 0)
++
+ export function Logo() {
+   const theme = useTheme()
+   const dimensions = useTerminalDimensions()
+@@ -65,9 +69,9 @@
+         ) : dimensions().width < totalWidth + 4 ? (
+         <>
+           <For each={logo.left}>
+-            {(line) => <box flexDirection="row">{renderLine(line, theme.text.muted, false)}</box>}
++            {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, false)}</box>}
+           </For>
+-          <For each={logo.right}>
++          <For each={wordRows}>
+             {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, true)}</box>}
+           </For>
+         </>
+@@ -75,7 +79,7 @@
+         <For each={logo.left}>
+           {(line, index) => (
+             <box flexDirection="row" gap={1}>
+-              <box flexDirection="row">{renderLine(line, theme.text.muted, false)}</box>
++              <box flexDirection="row">{renderLine(line, theme.text.base, false)}</box>
+               <box flexDirection="row">{renderLine(logo.right[index()], theme.text.base, true)}</box>
+             </box>
+           )}
+--- a/packages/tui/src/util/presentation.ts
++++ b/packages/tui/src/util/presentation.ts
+@@ -17,8 +17,10 @@
+       .join("")
+ 
+   return logo.left.map((line, index) => {
+-    const left = draw(line, dim, "\x1b[38;5;235m", "\x1b[48;5;235m")
+-    const right = draw(logo.right[index] ?? "", reset, "\x1b[38;5;238m", "\x1b[48;5;238m")
++    // EmberCode brackets logo: white mark (day/night independent terminal) and
++    // bold wordmark next to it.
++    const left = draw(line, reset, "\x1b[38;5;235m", "\x1b[48;5;235m")
++    const right = draw(logo.right[index] ?? "", bold, "\x1b[38;5;238m", "\x1b[48;5;238m")
+     return `${pad}${left} ${right}`
+   })
+ }

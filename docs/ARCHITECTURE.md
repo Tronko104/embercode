@@ -20,7 +20,7 @@ lib/launcher-doctor.mjs    `embercode doctor` output
 lib/root-helper.mjs        (root, via sudo) validates, starts the tunnel, launches the CLI
 lib/guard-sec.mjs          security checks: trusted binaries, trusted temp dirs, private folder, static inner script, staged wgcf copy
 lib/root-net.mjs           (root) namespace, tunnel install, egress verification and rotation
-lib/root-control.mjs       (root) environment for the guarded CLI and control socket for rotations and OAuth forwarding
+lib/root-control.mjs       (root) environment for the guarded CLI and control socket for rotations, OAuth and pairing forwarding
 lib/oauth-forward.mjs      (root) host-side listener for an OAuth callback port, piped into the namespace
 lib/oauth-relay.mjs        (root, run as the user inside the namespace) stdio <-> 127.0.0.1 relay per connection
 lib/egress-check.mjs       IPv4 + IPv6 egress check run inside the namespace
@@ -104,16 +104,18 @@ is the only delta on upstream:
   unchanged. It never installs OpenCode.
 - Guard status in the home footer and in the prompt footer: `● WARP <ip>` (or `● VPN Gate <ip>`) when `EMBERCODE_IN_GUARD=1`, or `○ guard off` without the guard. `packages/tui/src/util/embercode-guard.ts` polls the JSON status file (`EMBERCODE_STATUS_FILE`, under `~/.embercode/logs/gateway-status.json`) every 250 ms, so `● rotating WARP...`, `● rotating VPN Gate...`, `● restoring WARP tunnel...`, a same-IP restart notice and the new exit IP appear live while a turn runs.
 - Branding: EmberCode window title, update dialog texts and the home
-  wordmark. `packages/tui/src/logo.ts` replaces the OpenCode block wordmark
-  with `embercode`: left `ember` (grey, 24 columns) and right `code` (white,
-  19 columns), same four-row block style and shadow glyphs, 44 columns in
-  total. Every glyph keeps the original 4-column outline style; `m` is 5
-  columns wide (three stems and two shadow cells) and `r` is 3 columns wide
-  so all rows are aligned and no letter has trailing blanks. `component/logo.tsx`
-  computes the width, uses the stacked fallback below 48 columns
-  (24 + 1 gap + 19 + 4 padding) and plain bold `embercode` below 22 columns.
-  The epilogue wordmark in `util/presentation.ts` uses the same `logo` object,
-  so it also shows `embercode` after exit; startup/continue strings use
+  logo. `packages/tui/src/logo.ts` holds the EmberCode bracket mark (two
+  thick square brackets with rounded outer corner blocks, from `docs/logo.svg`)
+  converted to terminal block cells: left mark 12 columns / 6 rows
+  (`▗█▖`/`▝█▘` corner blocks, `██` spines) and right wordmark `embercode`
+  (9 columns, centred on row 3), 22 columns in total. Both use the theme text
+  colour (white on dark themes, black on light themes), so no image support is
+  needed in the terminal. The mini splash mark uses the same brackets in a
+  3-row form. `component/logo.tsx` computes the width, stacks the mark above
+  the wordmark below 26 columns (22 + 1 gap + 4 padding) with at least 22 rows,
+  and uses plain bold `embercode` below 22 columns. The epilogue wordmark in
+  `util/presentation.ts` uses the same `logo` object, so it also shows the
+  bracket logo after exit; startup/continue strings use
   `embercode` (`Run embercode to use vX`, `Continue embercode -s <id>`,
   `embercode mini -s <id>`, `embercode models`), while internal identifiers,
   file names (`opencode.json`), provider IDs, event names and URLs stay as
@@ -167,6 +169,18 @@ identity or language rule; optional auto JB text sits between the base prompt
 and the env block. `withOpencodeEnvelope` in `lib/opencode-envelope.mjs` adds
 the same block to any request whose system prompt lacks it, and never adds it
 twice. The guard, provider and tool layers are unchanged.
+
+Pairing (`embercode pair [--remote] [--yes] [--url <url>]`) is handled by
+`lib/cli.mjs` inside the guard: it forwards the exact arguments to the fork
+binary, which starts its background service in the namespace and prints the
+normal upstream pairing links/QR. For a local `pair` the wrapper asks the root
+helper over the control socket (`pair-forward`, same relay as OAuth but without
+the 15-minute timer) to listen on the host loopback and forward to the service
+port in the namespace. After the fork prints the links, the wrapper stays alive
+while the service process runs, so the guard tunnel (and the `--remote`
+OpenTunnel connection) keeps using the tunnel exit; Ctrl+C or service exit
+stops the service and closes the forward. On cleanup the root helper kills any
+remaining process inside the namespace (`ip netns pids`) before deleting it.
 
 ## Turn flow
 

@@ -82,6 +82,11 @@ if [ -f "$POLISH_PATCH" ] && ! grep -q "function desktopNotification" "$SRC/pack
   echo "-> applico la patch EmberCode rifiniture (logo, notifiche KDE, volume, update, ctrl+c)..." >&2
   (cd "$SRC" && patch -p1 --forward < "$POLISH_PATCH")
 fi
+LOGO_PATCH="$DIR/fork/patches/0012-embercode-brackets-logo.patch"
+if [ -f "$LOGO_PATCH" ] && ! grep -q "▗█▖" "$SRC/packages/tui/src/logo.ts"; then
+  echo "-> applico la patch EmberCode logo a parentesi..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$LOGO_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in
