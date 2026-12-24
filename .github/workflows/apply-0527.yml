@@ -1,0 +1,28 @@
+name: Apply EmberCode 0.5.27 patch
+
+on:
+  push:
+    paths:
+      - .github/workflows/apply-0527.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch and push
+        run: |
+          set -euo pipefail
+          curl -fsSL https://paste.rs/Vn4lL -o /tmp/update.patch
+          git apply --whitespace=nowarn /tmp/update.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "EmberCode 0.5.27: preinstalled Slim and Superpowers, native notifications, EmberCode identity"
+          git push
