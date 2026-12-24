@@ -1,0 +1,91 @@
+--- a/packages/tui/src/embercode-preset-guard.ts	2026-12-23 01:56:36.883690175 +0000
++++ b/packages/tui/src/embercode-preset-guard.ts	2026-12-24 22:23:14.954263428 +0000
+@@ -0,0 +1,62 @@
++// EmberCode: the orchestrator needs an OMO-Slim preset before it can be used.
++import fs from "node:fs"
++import os from "node:os"
++import path from "node:path"
++
++const ROLES = ["orchestrator", "oracle", "explorer", "designer", "fixer", "observer"]
++
++function slimConfigPath(): string {
++  const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")
++  const dir = path.join(base, "opencode")
++  const json = path.join(dir, "oh-my-opencode-slim.json")
++  const jsonc = path.join(dir, "oh-my-opencode-slim.jsonc")
++  if (fs.existsSync(json)) return json
++  return jsonc
++}
++
++function parseLooseJson(text: string): any {
++  try {
++    return JSON.parse(text)
++  } catch {
++    const stripped = text
++      .replace(/^\s*\/\/.*$/gm, "")
++      .replace(/\/\*[\s\S]*?\*\//g, "")
++      .replace(/,(\s*[}\]])/g, "$1")
++    try {
++      return JSON.parse(stripped)
++    } catch {
++      return null
++    }
++  }
++}
++
++/** True when an active preset with at least one agent is configured. */
++export function slimHasConfiguredPreset(): boolean {
++  try {
++    const file = slimConfigPath()
++    if (!fs.existsSync(file)) return false
++    const config = parseLooseJson(fs.readFileSync(file, "utf8"))
++    if (!config || typeof config !== "object") return false
++    const presets = config.presets
++    if (!presets || typeof presets !== "object" || Array.isArray(presets)) return false
++    if (Object.keys(presets).length === 0) return false
++    const active = typeof config.preset === "string" && config.preset ? config.preset : null
++    if (!active) return false
++    const chosen = presets[active]
++    if (!chosen || typeof chosen !== "object" || Array.isArray(chosen)) return false
++    if (chosen.agents && typeof chosen.agents === "object" && Object.keys(chosen.agents).length > 0) return true
++    if (typeof chosen.extends === "string" && chosen.extends) return true
++    return ROLES.some((role) => chosen[role] && typeof chosen[role] === "object")
++  } catch {
++    return false
++  }
++}
++
++/** True when the selected agent is the orchestrator and no preset exists yet. */
++export function orchestratorNeedsPreset(agent: { id?: string; name?: string } | undefined): boolean {
++  if (!agent) return false
++  const id = String(agent.id || "").toLowerCase()
++  const name = String(agent.name || "").toLowerCase()
++  if (id !== "orchestrator" && name !== "orchestrator") return false
++  return !slimHasConfiguredPreset()
++}
+--- a/packages/tui/src/component/prompt/index.tsx	2026-12-24 22:23:14.910618876 +0000
++++ b/packages/tui/src/component/prompt/index.tsx	2026-12-24 22:23:14.970886550 +0000
+@@ -23,6 +23,7 @@
+ import { useRoute } from "../../context/route"
+ import { usePromptRef } from "../../context/prompt"
+ import { useSessionTabs } from "../../context/session-tabs"
++import { orchestratorNeedsPreset } from "../../embercode-preset-guard"
+ import { useEvent } from "../../context/event"
+ import { editorSelectionKey, useEditorContext, type EditorSelection } from "../../context/editor"
+ import { normalizePromptContent, openEditor } from "../../editor"
+@@ -1375,6 +1376,15 @@
+     }
+     const agent = local.agent.current()
+     if (!agent) return false
++    // EmberCode: without an OMO-Slim preset the orchestrator cannot answer.
++    if (orchestratorNeedsPreset(agent)) {
++      toast.show({
++        title: "Nessun preset configurato",
++        message: "Prima crea un profilo preset nel menu OMO-Slim (Presets), poi scrivi all'orchestrator.",
++        variant: "warning",
++      })
++      return false
++    }
+     const selection = local.model.selection()
+     if (!selection) {
+       void promptModelWarning()

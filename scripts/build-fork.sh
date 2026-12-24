@@ -104,6 +104,12 @@ if [ -f "$DRAFTS_PATCH" ] && ! grep -q "EMBERCODE_LIMIT_MARKER" "$SRC/packages/t
   (cd "$SRC" && patch -p1 --forward < "$DRAFTS_PATCH")
 fi
 
+PRESET_GUARD_PATCH="$DIR/fork/patches/0017-embercode-orchestrator-preset-guard.patch"
+if [ -f "$PRESET_GUARD_PATCH" ] && ! grep -q "orchestratorNeedsPreset" "$SRC/packages/tui/src/component/prompt/index.tsx"; then
+  echo "-> applico la patch EmberCode guardia preset orchestrator..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$PRESET_GUARD_PATCH")
+fi
+
 ARCH="$(uname -m)"
 case "$ARCH" in
   x86_64) BUN_ARCH="x64" ;;
