@@ -4,7 +4,7 @@ EmberCode is a terminal coding agent for Linux. You run `embercode` in a project
 
 Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP, with a public VPN Gate server over OpenVPN as the fallback exit when WARP hands out addresses the free gateway already limits. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnels and the helper processes are destroyed by the kernel.
 
-Current version: 0.5.26. Terminal only (CLI + full-screen TUI that is a fork of the official OpenCode v2.6.4 TUI), built for Arch Linux.
+Current version: 0.5.27. Terminal only (CLI + full-screen TUI that is a fork of the official OpenCode v2.6.4 TUI), built for Arch Linux.
 
 ## What it does
 
@@ -89,9 +89,17 @@ At startup the TUI checks `VERSION` on GitHub once (no background auto-update, n
 EmberCode extras:
 - `/title`: the agent reads the current conversation and renames the session from it. An empty session shows a notice and makes no model call. The title appears at once in the session tabs and in the session list.
 - `/update`: install the latest EmberCode from `main`, then restart.
+- `/notify`: toggle EmberCode native notifications on/off (global mute, stored in `~/.embercode/notify-state.json`).
 - `/hop`, `/autojb` and `embercode doctor` work as before.
 - Finish sound: when the agent finishes a turn the TUI plays OpenCode desktop's finish sound (`staplebops-01`); attention sounds are on by default.
 - Auto-recovery: when OpenCode reports the free limit or that the model is not available in the exit country, the guard changes exit IP again (skipping refused countries) and reopens the session with `continue`.
+
+### Preinstalled addons and identity
+
+- **oh-my-opencode-slim**: EmberCode registers the `oh-my-opencode-slim` plugin in its isolated OpenCode config and generates `~/.embercode/tui/config/opencode/oh-my-opencode-slim.json` with the upstream `openai` and `opencode-go` presets (default `openai`). No manual `npx oh-my-opencode-slim install` is needed. Existing `opencode.json`/`.jsonc` and `oh-my-opencode-slim.json`/`.jsonc` are preserved: the plugin entry is added if missing and an existing Slim configuration is never overwritten. `scripts/install.sh` preinstalls the pinned npm package 3.0.10 in `$DEST/vendor/oh-my-opencode-slim`.
+- **Superpowers**: `scripts/install.sh` pulls the 15 skills from the pinned upstream commit `522986dabe61efd8bee711a6ffe30df679cf6195` (v7.1.0) into `vendor/superpowers/skills`; the wrapper syncs them into `~/.embercode/tui/config/opencode/skills/superpowers/` on startup and on update. User skills with the same name (in the EmberCode config or in the project `.opencode/skills`) are skipped, never overwritten; the managed Superpowers copy can be updated safely.
+- **Native notifications**: `~/.embercode/notify.json` is created on first start and never overwritten. Events: `permission`, `complete`, `error`, `question`, `subagent_complete`, `user_cancelled`, `plan_exit`, `session_started`, `user_message`. Channels: `sound`, `notification` (desktop popup), `bell`, `command` (with `channels.commandPath` and placeholders `{event}`, `{title}`, `{message}`, `{sessionID}`, `{project}` in `channels.commandArgs`). Per-event switches and optional `minDuration`; global `minDuration` applies to quick completions, `suppressWhenFocused` skips alerts while the terminal is focused, `debounceMs` suppresses duplicates, `showProjectName` puts the project name in the title, `showIcon` uses the EmberCode icon (`docs/embercode-icon.svg`) with `notify-send` (`-a EmberCode -i`). Works on KDE/Wayland through the same `notify-send` path as the finish notification. `/notify` toggles global mute. No external notifier plugin is used.
+- **Identity**: `docs/EMBERCODE-IDENTITY.md` and `AGENTS.md` instruct the model to identify as EmberCode (fork of official OpenCode CLI v2.6.4, faithful OpenCode TUI), with repo link and the EmberCode differences: isolated guard with WARP/VPN Gate/Tor/Riseup and automatic IP rotation, burned-IP cache, `embercode`, `embercode pair`, `pair --remote` with `/auth/connect/<code>` and QR for the Android app, `/update` only for EmberCode, native desktop notifications and EmberCode wordmark. The block is injected into the TUI instructions, gateway proxy system messages and standalone agent prompt.
 
 For `bash` commands the agent asks for permission: `y` once, `a` always in this session, `n` no. In `embercode run` there is no prompt: bash is denied unless `autoApprove` is set to `true` in the config. File tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `grep`) are confined to the working folder: paths outside it, `..` and symlinks that point outside (including dangling symlinks) are rejected.
 

@@ -1,3 +1,42 @@
+## 0.5.27 - 2026-12-24
+
+- **oh-my-opencode-slim preinstallato**: all'avvio EmberCode registra il plugin
+  `oh-my-opencode-slim` nella configurazione OpenCode isolata
+  (`~/.embercode/tui/config/opencode/opencode.json` o `.jsonc`) e genera
+  `oh-my-opencode-slim.json` con i preset upstream `openai` e `opencode-go`
+  (default `openai`), come l'installer ufficiale. Se l'utente ha gia una
+  configurazione OpenCode o Slim (`.json`/`.jsonc`) i suoi valori vengono
+  preservati e il plugin viene solo aggiunto se manca; nessuna sovrascrittura.
+  `scripts/install.sh` scarica anche il pacchetto npm pinnato 3.0.10 con SHA-256
+  in `vendor/oh-my-opencode-slim`.
+- **Superpowers preinstallato e aggiornabile**: `scripts/install.sh` scarica le
+  skill dal commit upstream pinnato `522986dabe61efd8bee711a6ffe30df679cf6195`
+  (v7.1.0, 15 skill) in `vendor/superpowers`, e il wrapper le sincronizza in
+  `~/.embercode/tui/config/opencode/skills/superpowers/`. Le skill con lo stesso
+  nome gia presenti nell'utente (config EmberCode o `.opencode/skills` del
+  progetto) vengono saltate, non sovrascritte; gli aggiornamenti sostituiscono
+  solo la copia gestita.
+- **Notifiche native EmberCode** (patch fork `0014-embercode-notify.patch`):
+  eventi separati `permission`, `complete`, `error`, `question`,
+  `subagent_complete`, `user_cancelled`, `plan_exit`, `session_started`,
+  `user_message`; canali `sound`, `notification` (popup desktop),
+  `bell`, `command`; configurazione per evento e per canale in
+  `~/.embercode/notify.json` (creata al primo avvio, mai sovrascritta) con
+  `minDuration`, `suppressWhenFocused`, `debounceMs`, `showProjectName`,
+  `showIcon`, `timeout`, volume, comando e argomenti. Il titolo include il nome
+  del progetto; su KDE/Wayland usa `notify-send` con app `EmberCode` e l'icona
+  EmberCode (`docs/embercode-icon.svg`, `EMBERCODE_ICON`). `/notify` attiva/disattiva
+  il mute globale (stato in `~/.embercode/notify-state.json`). Non dipende dal
+  plugin esterno `@mohak34/opencode-notifier`.
+- **Identita EmberCode**: nuovo `docs/EMBERCODE-IDENTITY.md` e `AGENTS.md`;
+  il blocco viene iniettato nel prompt di sistema della TUI (config
+  `instructions` in modalita diretta e proxy), nel proxy gateway e nell'agente
+  standalone. Il modello si presenta come EmberCode, cita repo, fork OpenCode
+  v2.6.4 e le differenze (guard WARP/VPN Gate/Tor/Riseup con rotazione IP e
+  cache IP bruciati, comandi `embercode`, `embercode pair`, `pair --remote` con
+  link `/auth/connect/<code>` e QR per l'app Android, `/update` solo EmberCode,
+  notifiche desktop e wordmark, app Android).
+
 ## 0.5.26 - 2026-12-24
 
 - Removed the brackets logo from the CLI/TUI: header, exit epilogue, mini

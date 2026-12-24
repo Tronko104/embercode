@@ -1,0 +1,625 @@
+diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
+index ade770b..b9f2bff 100644
+--- a/packages/tui/src/app.tsx
++++ b/packages/tui/src/app.tsx
+@@ -117,6 +117,7 @@ import { PanelProvider, usePanel } from "./context/panel"
+ import { MediaHost, MediaProvider, useMedia } from "./context/media"
+ import { SessionFrame } from "./component/session-frame"
+ import { createTuiClipboard } from "./clipboard"
++import { toggleNotifyMuted } from "./embercode-notify"
+ 
+ // Stopped while the media viewer is open: it shows one session's media, over that session.
+ const appGlobalBindingCommands = ["session.list", "session.new", "open.menu"] as const
+@@ -1104,6 +1105,26 @@ function App() {
+             },
+           ]
+         : []),
++      {
++        name: "embercode.notify",
++        title: "Toggle EmberCode notifications",
++        slash: { name: "notify" },
++        run: () => {
++          try {
++            const muted = toggleNotifyMuted()
++            toast.show({
++              variant: "info",
++              message: muted
++                ? "EmberCode notifications muted. Run /notify again to unmute."
++                : "EmberCode notifications on.",
++              duration: 3500,
++            })
++          } catch (error) {
++            toast.error(error)
++          }
++        },
++        category: "System",
++      },
+       {
+         name: "opencode.settings",
+         title: "Open settings",
+diff --git a/packages/tui/src/attention.ts b/packages/tui/src/attention.ts
+index 9987e10..65f0b04 100644
+--- a/packages/tui/src/attention.ts
++++ b/packages/tui/src/attention.ts
+@@ -10,8 +10,9 @@ import type {
+ import { Config } from "./config"
+ import { Schema } from "effect"
+ import stripAnsi from "strip-ansi"
+-import { spawnSync } from "node:child_process"
++import { spawn, spawnSync } from "node:child_process"
+ import * as TuiAudio from "./audio"
++import { decideEmberCodeNotification, type EmberCodeNotifyEvent } from "./embercode-notify"
+ import {
+   defaultSoundPath,
+   questionSoundPath,
+@@ -36,11 +37,11 @@ type AttentionHost = Attention & {
+ const DEFAULT_TITLE = "EmberCode"
+ const TITLE_LIMIT = 80
+ 
+-function desktopNotification(title: string, message: string) {
++function desktopNotification(title: string, message: string, icon = "", timeout = 6000) {
+   try {
+     const result = spawnSync(
+       "notify-send",
+-      ["-a", "EmberCode", "-u", "normal", "-t", "6000", title, message],
++      ["-a", "EmberCode", "-i", icon || "embercode", "-u", "normal", "-t", String(timeout), title, message],
+       { stdio: "ignore", timeout: 4000, env: process.env },
+     )
+     return result.status === 0
+@@ -48,6 +49,23 @@ function desktopNotification(title: string, message: string) {
+     return false
+   }
+ }
++
++function runNotifyCommand(commandPath: string, args: string[]) {
++  try {
++    const child = spawn(commandPath, args, { detached: true, stdio: "ignore", env: process.env })
++    child.on("error", () => {})
++    child.unref()
++    return true
++  } catch {
++    return false
++  }
++}
++
++type EmberNotifyRequest = AttentionNotifyOptions & {
++  embercodeEvent?: EmberCodeNotifyEvent
++  sessionID?: string
++  elapsedSeconds?: number
++}
+ const MESSAGE_LIMIT = 240
+ const BUILTIN_SOUNDS: Record<AttentionSoundName, string> = {
+   default: defaultSoundPath,
+@@ -142,9 +160,53 @@ export function createTuiAttention(input: {
+   return {
+     async notify(request) {
+       try {
+-        if (!input.config.attention.notifications && !input.config.attention.sound) return skipped("attention_disabled")
+         if (disposed || input.renderer.isDestroyed) return skipped("renderer_destroyed")
+ 
++        const emberRequest = request as EmberNotifyRequest
++        if (emberRequest.embercodeEvent) {
++          const decided = decideEmberCodeNotification(emberRequest.embercodeEvent, {
++            sessionID: emberRequest.sessionID,
++            title: request.title,
++            message: request.message,
++            elapsedSeconds: emberRequest.elapsedSeconds,
++            focus,
++          })
++          if (decided.skip) return skipped("attention_disabled")
++          const message = normalizeText(decided.message, "", MESSAGE_LIMIT)
++          if (!message) return skipped("empty_message")
++          const title = normalizeText(decided.title, DEFAULT_TITLE, TITLE_LIMIT)
++          let notification = false
++          if (decided.notify) {
++            if (desktopNotification(title, message, decided.icon, decided.timeout)) notification = true
++            else {
++              try {
++                notification = input.renderer.triggerNotification(message, title)
++              } catch (error) {
++                console.debug("failed to trigger attention notification", { error })
++              }
++            }
++          }
++          const sound = decided.sound
++            ? await playSound(decided.sound.name, clampVolume(decided.sound.volume))
++            : false
++          let bell = false
++          if (decided.bell) {
++            try {
++              process.stdout.write("\x07")
++              bell = true
++            } catch {
++              bell = false
++            }
++          }
++          const command = decided.command
++            ? runNotifyCommand(decided.command.path, decided.command.args)
++            : false
++          if (!notification && !sound && !bell && !command) return skipped("attention_disabled")
++          return { ok: true, notification, sound }
++        }
++
++        if (!input.config.attention.notifications && !input.config.attention.sound) return skipped("attention_disabled")
++
+         const message = normalizeText(request.message, "", MESSAGE_LIMIT)
+         if (!message) return skipped("empty_message")
+ 
+diff --git a/packages/tui/src/embercode-notify.ts b/packages/tui/src/embercode-notify.ts
+new file mode 100644
+index 0000000..0a809d3
+--- /dev/null
++++ b/packages/tui/src/embercode-notify.ts
+@@ -0,0 +1,326 @@
++import fs from "node:fs"
++import os from "node:os"
++import path from "node:path"
++import type { AttentionSoundName } from "@opencode/plugin/tui/context"
++
++export type EmberCodeNotifyEvent =
++  | "permission"
++  | "complete"
++  | "error"
++  | "question"
++  | "subagent_complete"
++  | "user_cancelled"
++  | "plan_exit"
++  | "session_started"
++  | "user_message"
++
++export type EmberCodeEventConfig = {
++  sound: boolean
++  notification: boolean
++  bell: boolean
++  command: boolean
++  minDuration?: number
++}
++
++export type EmberCodeChannelsConfig = {
++  sound: boolean
++  notification: boolean
++  bell: boolean
++  command: boolean
++  soundVolume: number
++  commandPath: string
++  commandArgs: string[]
++}
++
++export type EmberCodeNotifyConfig = {
++  enabled: boolean
++  suppressWhenFocused: boolean
++  debounceMs: number
++  minDuration: number
++  timeout: number
++  showProjectName: boolean
++  showIcon: boolean
++  channels: EmberCodeChannelsConfig
++  events: Record<EmberCodeNotifyEvent, EmberCodeEventConfig>
++}
++
++export const NOTIFY_EVENT_NAMES: EmberCodeNotifyEvent[] = [
++  "permission",
++  "complete",
++  "error",
++  "question",
++  "subagent_complete",
++  "user_cancelled",
++  "plan_exit",
++  "session_started",
++  "user_message",
++]
++
++const EVENT_TITLES: Record<EmberCodeNotifyEvent, string> = {
++  permission: "Permission needed",
++  complete: "Session done",
++  error: "Session failed",
++  question: "Input needed",
++  subagent_complete: "Subagent done",
++  user_cancelled: "Cancelled",
++  plan_exit: "Plan ready",
++  session_started: "Session started",
++  user_message: "Message sent",
++}
++
++const EVENT_MESSAGES: Record<EmberCodeNotifyEvent, string> = {
++  permission: "Permission needs input",
++  complete: "Session done",
++  error: "Session failed",
++  question: "Input needs response",
++  subagent_complete: "Subagent done",
++  user_cancelled: "Cancelled by user",
++  plan_exit: "Plan is ready",
++  session_started: "Session started",
++  user_message: "Message sent",
++}
++
++const EVENT_SOUNDS: Record<EmberCodeNotifyEvent, AttentionSoundName> = {
++  permission: "permission",
++  complete: "done",
++  error: "error",
++  question: "question",
++  subagent_complete: "subagent_done",
++  user_cancelled: "done",
++  plan_exit: "done",
++  session_started: "default",
++  user_message: "default",
++}
++
++function eventConfig(overrides: Partial<EmberCodeEventConfig> = {}): EmberCodeEventConfig {
++  return { sound: true, notification: true, bell: false, command: false, ...overrides }
++}
++
++export function defaultNotifyConfig(): EmberCodeNotifyConfig {
++  return {
++    enabled: true,
++    suppressWhenFocused: true,
++    debounceMs: 500,
++    minDuration: 0,
++    timeout: 6000,
++    showProjectName: true,
++    showIcon: true,
++    channels: {
++      sound: true,
++      notification: true,
++      bell: false,
++      command: false,
++      soundVolume: 0.6,
++      commandPath: "",
++      commandArgs: ["{event}", "{title}", "{message}", "{sessionID}", "{project}"],
++    },
++    events: {
++      permission: eventConfig(),
++      complete: eventConfig(),
++      error: eventConfig(),
++      question: eventConfig(),
++      subagent_complete: eventConfig(),
++      user_cancelled: eventConfig(),
++      plan_exit: eventConfig(),
++      session_started: eventConfig(),
++      user_message: eventConfig(),
++    },
++  }
++}
++
++export function notifyConfigPath() {
++  return process.env.EMBERCODE_NOTIFY_CONFIG || path.join(os.homedir(), ".embercode", "notify.json")
++}
++
++export function notifyStatePath() {
++  return process.env.EMBERCODE_NOTIFY_STATE || path.join(os.homedir(), ".embercode", "notify-state.json")
++}
++
++function isRecord(value: unknown): value is Record<string, unknown> {
++  return value !== null && typeof value === "object" && !Array.isArray(value)
++}
++
++function bool(value: unknown, fallback: boolean) {
++  return typeof value === "boolean" ? value : fallback
++}
++
++function number(value: unknown, fallback: number) {
++  return typeof value === "number" && Number.isFinite(value) ? value : fallback
++}
++
++function string(value: unknown, fallback: string) {
++  return typeof value === "string" ? value : fallback
++}
++
++function loadConfig(): EmberCodeNotifyConfig {
++  const cfg = defaultNotifyConfig()
++  let raw: unknown
++  try {
++    raw = JSON.parse(fs.readFileSync(notifyConfigPath(), "utf8"))
++  } catch {
++    return cfg
++  }
++  if (!isRecord(raw)) return cfg
++  cfg.enabled = bool(raw.enabled, cfg.enabled)
++  cfg.suppressWhenFocused = bool(raw.suppressWhenFocused, cfg.suppressWhenFocused)
++  cfg.debounceMs = Math.max(0, number(raw.debounceMs, cfg.debounceMs))
++  cfg.minDuration = Math.max(0, number(raw.minDuration, cfg.minDuration))
++  cfg.timeout = Math.max(500, number(raw.timeout, cfg.timeout))
++  cfg.showProjectName = bool(raw.showProjectName, cfg.showProjectName)
++  cfg.showIcon = bool(raw.showIcon, cfg.showIcon)
++  if (isRecord(raw.channels)) {
++    const ch = raw.channels
++    cfg.channels.sound = bool(ch.sound, cfg.channels.sound)
++    cfg.channels.notification = bool(ch.notification, cfg.channels.notification)
++    cfg.channels.bell = bool(ch.bell, cfg.channels.bell)
++    cfg.channels.command = bool(ch.command, cfg.channels.command)
++    cfg.channels.soundVolume = Math.min(1, Math.max(0, number(ch.soundVolume, cfg.channels.soundVolume)))
++    cfg.channels.commandPath = string(ch.commandPath, cfg.channels.commandPath)
++    if (Array.isArray(ch.commandArgs) && ch.commandArgs.every((arg) => typeof arg === "string")) {
++      cfg.channels.commandArgs = ch.commandArgs
++    }
++  }
++  if (isRecord(raw.events)) {
++    const events = raw.events
++    for (const name of NOTIFY_EVENT_NAMES) {
++      const event = events[name]
++      if (!isRecord(event)) continue
++      const base = cfg.events[name]
++      cfg.events[name] = {
++        sound: bool(event.sound, base.sound),
++        notification: bool(event.notification, base.notification),
++        bell: bool(event.bell, base.bell),
++        command: bool(event.command, base.command),
++        minDuration:
++          typeof event.minDuration === "number" && Number.isFinite(event.minDuration)
++            ? Math.max(0, event.minDuration)
++            : base.minDuration,
++      }
++    }
++  }
++  return cfg
++}
++
++export function isNotifyMuted() {
++  try {
++    const parsed: unknown = JSON.parse(fs.readFileSync(notifyStatePath(), "utf8"))
++    return isRecord(parsed) && parsed.muted === true
++  } catch {
++    return false
++  }
++}
++
++export function toggleNotifyMuted() {
++  const muted = !isNotifyMuted()
++  try {
++    fs.mkdirSync(path.dirname(notifyStatePath()), { recursive: true, mode: 0o700 })
++    fs.writeFileSync(notifyStatePath(), JSON.stringify({ muted, updatedAt: new Date().toISOString() }, null, 2) + "\n", {
++      mode: 0o600,
++    })
++  } catch {
++    // the toggle still applies to this call; the next toggle retries the write
++  }
++  return muted
++}
++
++export type NotifyDecision = {
++  skip?: string
++  title: string
++  message: string
++  icon: string
++  timeout: number
++  notify: boolean
++  sound: { name: AttentionSoundName; volume: number } | null
++  bell: boolean
++  command: { path: string; args: string[] } | null
++}
++
++const debounce = new Map<string, number>()
++
++export function decideEmberCodeNotification(
++  event: EmberCodeNotifyEvent,
++  options: {
++    sessionID?: string
++    title?: string
++    message?: string
++    elapsedSeconds?: number
++    focus?: "unknown" | "focused" | "blurred"
++    now?: number
++  } = {},
++): NotifyDecision {
++  const cfg = loadConfig()
++  const eventCfg = cfg.events[event] ?? eventConfig()
++  const now = options.now ?? Date.now()
++  const elapsed = options.elapsedSeconds
++  const message = (options.message || EVENT_MESSAGES[event]).trim()
++  const baseTitle = (options.title || EVENT_TITLES[event]).trim()
++  const project = process.env.EMBERCODE_PROJECT_NAME || path.basename(process.cwd()) || "project"
++  const title = cfg.showProjectName ? `${project} · EmberCode — ${baseTitle}` : `EmberCode — ${baseTitle}`
++  const icon = cfg.showIcon ? process.env.EMBERCODE_ICON || "" : ""
++  const empty: NotifyDecision = {
++    skip: "disabled",
++    title,
++    message,
++    icon,
++    timeout: cfg.timeout,
++    notify: false,
++    sound: null,
++    bell: false,
++    command: null,
++  }
++
++  if (!cfg.enabled) return { ...empty, skip: "disabled" }
++  if (isNotifyMuted()) return { ...empty, skip: "muted" }
++  if (cfg.suppressWhenFocused && options.focus === "focused") return { ...empty, skip: "focused" }
++
++  const completion = event === "complete" || event === "subagent_complete" || event === "plan_exit"
++  const minDuration = eventCfg.minDuration ?? cfg.minDuration
++  if (completion && minDuration > 0 && elapsed !== undefined && elapsed < minDuration) {
++    return { ...empty, skip: "min_duration" }
++  }
++
++  const key = `${event}:${options.sessionID || "global"}`
++  if (cfg.debounceMs > 0) {
++    const last = debounce.get(key)
++    if (last !== undefined && now - last < cfg.debounceMs) return { ...empty, skip: "debounce" }
++  }
++
++  const notification = cfg.channels.notification && eventCfg.notification
++  const sound =
++    cfg.channels.sound && eventCfg.sound ? { name: EVENT_SOUNDS[event], volume: cfg.channels.soundVolume } : null
++  const bell = cfg.channels.bell && eventCfg.bell
++  const commandPath = cfg.channels.commandPath.trim()
++  const command =
++    cfg.channels.command && eventCfg.command && commandPath
++      ? {
++          path: commandPath,
++          args: cfg.channels.commandArgs.map((arg) =>
++            arg
++              .replaceAll("{event}", event)
++              .replaceAll("{title}", title)
++              .replaceAll("{message}", message)
++              .replaceAll("{sessionID}", options.sessionID || "")
++              .replaceAll("{project}", project),
++          ),
++        }
++      : null
++
++  if (!notification && !sound && !bell && !command) return { ...empty, skip: "no_channels" }
++  if (cfg.debounceMs > 0) {
++    debounce.set(key, now)
++    if (debounce.size > 200) {
++      for (const [k, at] of debounce) if (now - at > 60000) debounce.delete(k)
++    }
++  }
++  return {
++    skip: undefined,
++    title,
++    message,
++    icon,
++    timeout: cfg.timeout,
++    notify: notification,
++    sound,
++    bell,
++    command,
++  }
++}
+diff --git a/packages/tui/src/feature-plugins/system/notifications.ts b/packages/tui/src/feature-plugins/system/notifications.ts
+index c77d870..4018b74 100644
+--- a/packages/tui/src/feature-plugins/system/notifications.ts
++++ b/packages/tui/src/feature-plugins/system/notifications.ts
+@@ -1,22 +1,25 @@
+ import { Plugin } from "@opencode/plugin/tui"
+-import type { AttentionSoundName } from "@opencode/plugin/tui/context"
++import type { EmberCodeNotifyEvent } from "../../embercode-notify"
+ 
+ function notify(
+   context: Plugin.Context,
+   sessionID: string | undefined,
+   message: string,
+-  sound: AttentionSoundName,
++  event: EmberCodeNotifyEvent,
+   title?: string,
+-  when: "blurred" | "always" = "blurred",
++  elapsedSeconds?: number,
+ ) {
+   const session = sessionID ? context.data.session.get(sessionID) : undefined
+-  const isSubagent = session?.parentID !== undefined
+-  void context.attention.notify({
++  const request = {
+     title: title ?? session?.title,
+     message,
+-    notification: isSubagent ? false : { when },
+-    sound: { name: sound, when: "always" },
+-  })
++    notification: false,
++    sound: false,
++    embercodeEvent: event,
++    sessionID,
++    elapsedSeconds,
++  } as unknown as Parameters<typeof context.attention.notify>[0]
++  void context.attention.notify(request)
+ }
+ 
+ // Only direct children: a grandchild reports to its own parent, so waiting on it could mean no sound at all. Running
+@@ -39,41 +42,76 @@ export default Plugin.define({
+     const terminal = new Set<string>()
+     const forms = new Set<string>()
+     const permissions = new Set<string>()
++    const startedAt = new Map<string, number>()
+ 
+     const started = (sessionID: string) => {
+       errored.delete(sessionID)
+       terminal.delete(sessionID)
++      startedAt.set(sessionID, Date.now())
++    }
++    const elapsed = (sessionID: string) => {
++      const at = startedAt.get(sessionID)
++      return at === undefined ? undefined : Math.max(0, (Date.now() - at) / 1000)
+     }
+     const ended = (sessionID: string) => {
+       if (terminal.has(sessionID)) return
+       terminal.add(sessionID)
+       if (errored.has(sessionID)) {
+         errored.delete(sessionID)
++        startedAt.delete(sessionID)
+         return
+       }
+       const session = context.data.session.get(sessionID)
+-      notify(
+-        context,
+-        sessionID,
+-        "Session done",
+-        session?.parentID ? "subagent_done" : "done",
+-        undefined,
+-        session?.parentID ? "blurred" : "always",
+-      )
++      const event: EmberCodeNotifyEvent = session?.parentID
++        ? "subagent_complete"
++        : session?.agent === "plan"
++          ? "plan_exit"
++          : "complete"
++      const message =
++        event === "subagent_complete" ? "Subagent done" : event === "plan_exit" ? "Plan is ready" : "Session done"
++      notify(context, sessionID, message, event, undefined, elapsed(sessionID))
++      startedAt.delete(sessionID)
++    }
++    const cancelled = (sessionID: string) => {
++      if (terminal.has(sessionID)) return
++      terminal.add(sessionID)
++      notify(context, sessionID, "Cancelled by user", "user_cancelled", undefined, elapsed(sessionID))
++      startedAt.delete(sessionID)
+     }
+ 
+     const dispose = [
++      context.data.on("session.created", (event) => {
++        if (event.data.parentID) return
++        notify(context, event.data.sessionID, "Session started", "session_started")
++      }),
++      context.data.on("session.inbox.enqueued", (event) => {
++        const session = context.data.session.get(event.data.sessionID)
++        if (session?.parentID) return
++        notify(context, event.data.sessionID, "Message sent", "user_message")
++      }),
+       context.data.on("form.created", (event) => {
+         if (forms.has(event.data.form.id)) return
+         forms.add(event.data.form.id)
+-        notify(context, event.data.form.sessionID, "Input needs response", "question", event.data.form.title)
++        notify(
++          context,
++          event.data.form.sessionID,
++          event.data.form.title || "Input needs response",
++          "question",
++          context.data.session.get(event.data.form.sessionID)?.title,
++        )
+       }),
+       context.data.on("form.replied", (event) => forms.delete(event.data.id)),
+       context.data.on("form.cancelled", (event) => forms.delete(event.data.id)),
+       context.data.on("permission.asked", (event) => {
+         if (permissions.has(event.data.id)) return
+         permissions.add(event.data.id)
+-        notify(context, event.data.sessionID, "Permission needs input", "permission")
++        notify(
++          context,
++          event.data.sessionID,
++          "Permission needs input",
++          "permission",
++          context.data.session.get(event.data.sessionID)?.title,
++        )
+       }),
+       context.data.on("permission.replied", (event) => permissions.delete(event.data.requestID)),
+       context.data.on("session.execution.started", (event) => started(event.data.sessionID)),
+@@ -83,7 +121,10 @@ export default Plugin.define({
+         if (!session?.parentID && hasRunningChild(context, event.data.sessionID)) return
+         ended(event.data.sessionID)
+       }),
+-      context.data.on("session.execution.interrupted", (event) => ended(event.data.sessionID)),
++      context.data.on("session.execution.interrupted", (event) => {
++        if (event.data.reason === "user") cancelled(event.data.sessionID)
++        else ended(event.data.sessionID)
++      }),
+       context.data.on("session.execution.failed", (event) => {
+         const sessionID = event.data.sessionID
+         if (terminal.has(sessionID)) return
+@@ -93,7 +134,7 @@ export default Plugin.define({
+         }
+         errored.add(sessionID)
+         if (!["provider.free-limit", "provider.go-limit", "provider.go-access"].includes(event.data.error.type)) {
+-          notify(context, sessionID, event.data.error.message, "error")
++          notify(context, sessionID, event.data.error.message, "error", undefined, elapsed(sessionID))
+           context.ui.toast.show({
+             sessionID,
+             title: "Session failed",

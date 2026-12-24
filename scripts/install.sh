@@ -138,11 +138,62 @@ install_bun() {
   echo "-> bun installato in $DEST/vendor/bun"
 }
 
+# Bundled addons: pinned upstream sources, refreshed on install/update without
+# touching the user's EmberCode configuration or existing skills.
+OMO_VERSION="3.0.10"
+OMO_URL="${EMBERCODE_OMO_URL:-https://registry.npmjs.org/oh-my-opencode-slim/-/oh-my-opencode-slim-${OMO_VERSION}.tgz}"
+OMO_SHA256="${EMBERCODE_OMO_SHA256:-940fb996051adb5e406c52e6dd670eb95d0cc053cdb949380d3943bb131cd9c8}"
+SUPERPOWERS_COMMIT="522986dabe61efd8bee711a6ffe30df679cf6195"
+SUPERPOWERS_URL="${EMBERCODE_SUPERPOWERS_URL:-https://github.com/obra/superpowers/archive/${SUPERPOWERS_COMMIT}.tar.gz}"
+SUPERPOWERS_SHA256="${EMBERCODE_SUPERPOWERS_SHA256:-b45c9fc95dcee3f1bbad6b102cacc344e75e019aad38ed1452913193a9ce2cd7}"
+
+install_addons() {
+  if [ "${EMBERCODE_SKIP_ADDONS:-0}" = "1" ]; then
+    echo "-> addon vendor: salto richiesto da EMBERCODE_SKIP_ADDONS=1"
+    return 0
+  fi
+  local tmp ok=0
+  tmp="$(mktemp -d /tmp/embercode-addons.XXXXXX)"
+  mkdir -p "$DEST/vendor"
+
+  # oh-my-opencode-slim package tree (plugin itself is registered in OpenCode config by the CLI).
+  if curl -fsSL --retry 2 --connect-timeout 15 "$OMO_URL" -o "$tmp/omo.tgz" \
+    && printf '%s  %s\n' "$OMO_SHA256" "$tmp/omo.tgz" | sha256sum -c - >/dev/null 2>&1 \
+    && tar -xzf "$tmp/omo.tgz" -C "$tmp" 2>/dev/null; then
+    rm -rf "$DEST/vendor/oh-my-opencode-slim.new"
+    mv "$tmp/package" "$DEST/vendor/oh-my-opencode-slim.new"
+    rm -rf "$DEST/vendor/oh-my-opencode-slim"
+    mv "$DEST/vendor/oh-my-opencode-slim.new" "$DEST/vendor/oh-my-opencode-slim"
+    echo "-> oh-my-opencode-slim ${OMO_VERSION} preinstallato in $DEST/vendor/oh-my-opencode-slim"
+  else
+    echo "!! vendor oh-my-opencode-slim non scaricato/verificato: il plugin resta registrato e OpenCode lo installa da npm al primo avvio." >&2
+  fi
+
+  # Superpowers skills from the pinned upstream commit.
+  if curl -fsSL --retry 2 --connect-timeout 15 "$SUPERPOWERS_URL" -o "$tmp/sp.tar.gz" \
+    && printf '%s  %s\n' "$SUPERPOWERS_SHA256" "$tmp/sp.tar.gz" | sha256sum -c - >/dev/null 2>&1 \
+    && tar -xzf "$tmp/sp.tar.gz" -C "$tmp" "superpowers-${SUPERPOWERS_COMMIT}/skills" "superpowers-${SUPERPOWERS_COMMIT}/LICENSE" 2>/dev/null \
+    && [ -d "$tmp/superpowers-${SUPERPOWERS_COMMIT}/skills" ]; then
+    rm -rf "$DEST/vendor/superpowers.new"
+    mkdir -p "$DEST/vendor/superpowers.new"
+    cp -r "$tmp/superpowers-${SUPERPOWERS_COMMIT}/skills" "$DEST/vendor/superpowers.new/skills"
+    cp "$tmp/superpowers-${SUPERPOWERS_COMMIT}/LICENSE" "$DEST/vendor/superpowers.new/LICENSE" 2>/dev/null || true
+    printf '%s\n' "$SUPERPOWERS_COMMIT" > "$DEST/vendor/superpowers.new/COMMIT"
+    rm -rf "$DEST/vendor/superpowers"
+    mv "$DEST/vendor/superpowers.new" "$DEST/vendor/superpowers"
+    echo "-> Superpowers (${SUPERPOWERS_COMMIT:0:12}) preinstallato in $DEST/vendor/superpowers"
+  else
+    echo "!! vendor Superpowers non scaricato/verificato: le skill Superpowers non verranno aggiornate in questo giro." >&2
+  fi
+  rm -rf "$tmp"
+}
+
 mkdir -p "$DEST" "$BIN"
 echo "-> installing EmberCode into $DEST ..."
 rm -rf "$DEST/lib" "$DEST/scripts" "$DEST/bin" "$DEST/docs" "$DEST/fork"
 mkdir -p "$DEST/bin"
 cp -r "$DIR/lib" "$DIR/scripts" "$DIR/docs" "$DIR/VERSION" "$DIR/package.json" "$DIR/README.md" "$DIR/LICENSE" "$DEST/"
+if [ -f "$DIR/AGENTS.md" ]; then cp "$DIR/AGENTS.md" "$DEST/"; fi
 mkdir -p "$DEST/fork"
 if [ -d "$DIR/fork/patches" ]; then cp -r "$DIR/fork/patches" "$DEST/fork/"; fi
 if [ -f "$DIR/fork/SHA256SUMS" ]; then cp "$DIR/fork/SHA256SUMS" "$DEST/fork/"; fi
@@ -214,6 +265,7 @@ chmod +x "$FORK_BIN" "$DEST/scripts/build-fork.sh"
 if [ "${EMBERCODE_SKIP_BUN:-0}" != "1" ]; then
   install_bun
 fi
+install_addons
 echo "Installed: $BIN/embercode"
 echo "Version: $(cat "$DEST/VERSION")"
 echo ""

@@ -36,7 +36,11 @@ lib/tool-defs.mjs          tool schema definitions
 lib/tool-run.mjs           bash tool, tool dispatch and descriptions
 lib/paths.mjs              confined path resolver for the file tools
 fork/patches/0001-embercode-fork.patch  EmberCode patch on official OpenCode v2.6.4 TUI
+fork/patches/0014-embercode-notify.patch  native EmberCode notifications (events, channels, /notify)
+docs/EMBERCODE-IDENTITY.md         system prompt identity block (also AGENTS.md)
 scripts/build-fork.sh      builds the fork binary from official OpenCode v2.6.4 + patch
+lib/addons.mjs             preinstalled oh-my-opencode-slim config, Superpowers skill sync, notify.json
+lib/identity-prompt.mjs    EmberCode identity block loaded from docs/EMBERCODE-IDENTITY.md
 lib/gateway-proxy.mjs      local OpenAI-compatible proxy for the fork: headers, env, identity, retries, rotation
 lib/tui.mjs                legacy Node TUI clone (kept for the old tests, not started anymore)
 lib/themes.mjs             OpenCode theme palettes and truecolor helpers
@@ -200,7 +204,7 @@ remaining process inside the namespace (`ip netns pids`) before deleting it.
 
 ## Tests
 
-- `npm test` (Node test runner, `test/*.test.mjs`): gateway proxy (env/Auto JB, 429 WARP->VPN Gate rotation and hard cap, ENETUNREACH bounded recovery, incremental SSE flush, keepalive during rotation, mid-stream 429 error, tool calls, fork config), fresh per-launch identity, fork patch checks (including live guard footer status), Ctrl+C signal semantics, guard helper exit codes, legacy TUI render tests, /title and /update tests (`test/tui-title-update.test.mjs`, `test/updater.test.mjs` with a local tarball server and injected commands), official OpenCode system prompt and env block, file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
+- `npm test` (Node test runner, `test/*.test.mjs`): addon setup (Slim config/presets merge without overwriting, Superpowers skill sync with collision skip, notify.json defaults), identity prompt, native notification patch checks, gateway proxy (env/Auto JB, 429 WARP->VPN Gate rotation and hard cap, ENETUNREACH bounded recovery, incremental SSE flush, keepalive during rotation, mid-stream 429 error, tool calls, fork config), fresh per-launch identity, fork patch checks (including live guard footer status), Ctrl+C signal semantics, guard helper exit codes, legacy TUI render tests, /title and /update tests (`test/tui-title-update.test.mjs`, `test/updater.test.mjs` with a local tarball server and injected commands), official OpenCode system prompt and env block, file tool confinement (including dangling symlinks and symlink chains), guard helpers (trusted PATH, static script, untrusted folder, trusted temp base, staged wgcf copy, root-owned socket folder), bash permissions, rotation on 429 but not 403, provider and fallback streaming, WARP profile parsing, IPv4/IPv6 leak detection, wgcf checksums, VPN Gate list parsing and OpenVPN config cleaning.
 - CI `.github/workflows/ci.yml` runs syntax checks and the tests on Node 20 and 22 on every push and pull request.
 - `embercode doctor --net`: real tunnel test (only on a machine with `ip`, `wg`, `sudo`). CI does not cover a full namespace + WireGuard run.
 

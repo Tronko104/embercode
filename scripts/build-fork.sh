@@ -87,6 +87,11 @@ if [ -f "$BANNER_PATCH" ] && ! grep -q "Math.min(56, dimensions().width - 2)" "$
   echo "-> applico la patch EmberCode larghezza avviso update..." >&2
   (cd "$SRC" && patch -p1 --forward < "$BANNER_PATCH")
 fi
+NOTIFY_PATCH="$DIR/fork/patches/0014-embercode-notify.patch"
+if [ -f "$NOTIFY_PATCH" ] && ! grep -q "decideEmberCodeNotification" "$SRC/packages/tui/src/attention.ts"; then
+  echo "-> applico la patch EmberCode notifiche native..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$NOTIFY_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in

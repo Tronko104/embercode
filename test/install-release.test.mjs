@@ -5,7 +5,8 @@ import os from "node:os"
 import path from "node:path"
 import http from "node:http"
 import crypto from "node:crypto"
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
+import { SUPERPOWERS_COMMIT } from "../lib/addons.mjs"
 
 const ROOT = process.cwd()
 const FAKE_BIN = "#!/bin/sh\necho embercode-fork-fake-v0.5.2\n"
@@ -62,6 +63,7 @@ async function runInstall(base, extraEnv = {}, pinSha = GOOD_SHA) {
         EMBERCODE_FORK_URL: `${base}/embercode-linux-x64`,
         EMBERCODE_BUILD_FORK: "0",
         EMBERCODE_SKIP_BUN: "1",
+        EMBERCODE_SKIP_ADDONS: "1",
         ...extraEnv
       }
     })
@@ -122,6 +124,52 @@ test("install.sh fails clearly when the release asset is missing, unless the bui
     fs.rmSync(root, { recursive: true, force: true })
   } finally {
     await new Promise((r) => server.close(r))
+  }
+})
+
+test("install.sh vendors pinned oh-my-opencode-slim and Superpowers sources", async () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-addons-fixture-"))
+  const omoDir = path.join(fixture, "omo")
+  fs.mkdirSync(path.join(omoDir, "package"), { recursive: true })
+  fs.writeFileSync(path.join(omoDir, "package", "package.json"), JSON.stringify({ name: "oh-my-opencode-slim", version: "3.0.10" }))
+  fs.writeFileSync(path.join(omoDir, "package", "marker.txt"), "omo-vendor")
+  const omoTgz = path.join(fixture, "omo.tgz")
+  let r = spawnSync("tar", ["-czf", omoTgz, "-C", omoDir, "package"])
+  assert.equal(r.status, 0)
+  const spRoot = path.join(fixture, `superpowers-${SUPERPOWERS_COMMIT}`)
+  fs.mkdirSync(path.join(spRoot, "skills", "brainstorming"), { recursive: true })
+  fs.writeFileSync(path.join(spRoot, "skills", "brainstorming", "SKILL.md"), "---\nname: brainstorming\n---\n")
+  fs.writeFileSync(path.join(spRoot, "LICENSE"), "MIT")
+  const spTgz = path.join(fixture, "sp.tar.gz")
+  r = spawnSync("tar", ["-czf", spTgz, "-C", fixture, `superpowers-${SUPERPOWERS_COMMIT}`])
+  assert.equal(r.status, 0)
+  const omo = fs.readFileSync(omoTgz)
+  const sp = fs.readFileSync(spTgz)
+  const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex")
+  const { server, base } = await serve({
+    "/embercode-linux-x64": FAKE_BIN,
+    "/embercode-linux-x64.sha256": `${GOOD_SHA}  embercode-linux-x64\n`,
+    "/omo.tgz": omo,
+    "/sp.tar.gz": sp
+  })
+  try {
+    const { res, root, dest } = await runInstall(base, {
+      EMBERCODE_SKIP_ADDONS: "0",
+      EMBERCODE_OMO_URL: `${base}/omo.tgz`,
+      EMBERCODE_OMO_SHA256: sha(omo),
+      EMBERCODE_SUPERPOWERS_URL: `${base}/sp.tar.gz`,
+      EMBERCODE_SUPERPOWERS_SHA256: sha(sp)
+    })
+    assert.equal(res.status, 0, res.stderr || res.stdout)
+    assert.equal(fs.readFileSync(path.join(dest, "vendor", "oh-my-opencode-slim", "marker.txt"), "utf8"), "omo-vendor")
+    assert.equal(fs.readFileSync(path.join(dest, "vendor", "superpowers", "COMMIT"), "utf8").trim(), SUPERPOWERS_COMMIT)
+    assert.ok(fs.existsSync(path.join(dest, "vendor", "superpowers", "skills", "brainstorming", "SKILL.md")))
+    assert.match(res.stdout, /oh-my-opencode-slim 3\.0\.10 preinstallato/)
+    assert.match(res.stdout, /Superpowers .* preinstallato/)
+    fs.rmSync(root, { recursive: true, force: true })
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    fs.rmSync(fixture, { recursive: true, force: true })
   }
 })
 

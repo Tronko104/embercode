@@ -62,7 +62,7 @@ test("gateway proxy reports a clear error when loopback is unavailable (EADDRNOT
   const source = fs.readFileSync("lib/cli.mjs", "utf8")
   assert.match(source, /cannot start the local gateway proxy/)
   assert.match(source, /OPENCODE_CONFIG_CONTENT: JSON\.stringify\(configContent\)/)
-  assert.match(source, /forkConfig\(\{ port: proxy\.port, model: config\.model, models \}\)/)
+  assert.match(source, /forkConfig\(\{ port: proxy\.port, model: config\.model, models, instructions: addons\.instructions \}\)/)
 })
 
 test("fork provider URL uses the proxy loopback address and actual port", async () => {
