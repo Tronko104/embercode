@@ -110,6 +110,12 @@ if [ -f "$PRESET_GUARD_PATCH" ] && ! grep -q "orchestratorNeedsPreset" "$SRC/pac
   (cd "$SRC" && patch -p1 --forward < "$PRESET_GUARD_PATCH")
 fi
 
+SILENT_CONTINUE_PATCH="$DIR/fork/patches/0018-embercode-silent-autocontinue.patch"
+if [ -f "$SILENT_CONTINUE_PATCH" ] && ! grep -q "EMBERCODE_AUTO_CONTINUE" "$SRC/packages/tui/src/embercode-notify.ts"; then
+  echo "-> applico la patch EmberCode continue silenzioso + prompt non riaperto..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$SILENT_CONTINUE_PATCH")
+fi
+
 ARCH="$(uname -m)"
 case "$ARCH" in
   x86_64) BUN_ARCH="x64" ;;

@@ -56,3 +56,17 @@ test("the wrapper passes notification config, state and icon paths to the TUI an
   assert.match(cli, /EMBERCODE_ICON/)
   assert.match(cli, /instructions:\s*addons\.instructions/)
 })
+
+test("the silent auto-continue patch suppresses the first complete event and the notification icon is the EmberCode logo", () => {
+  const patch = readPatch("0018-embercode-silent-autocontinue.patch")
+  assert.match(patch, /EMBERCODE_AUTO_CONTINUE/)
+  assert.match(patch, /delete process\.env\.EMBERCODE_AUTO_CONTINUE/)
+  assert.match(patch, /skip: "auto_continue"/)
+  assert.ok(patch.includes("-      const restored = recalled"))
+  const build = fs.readFileSync("scripts/build-fork.sh", "utf8")
+  assert.match(build, /0018-embercode-silent-autocontinue\.patch/)
+  assert.match(patch, /process\.env\.EMBERCODE_AUTO_CONTINUE = "1"/)
+  const icon = fs.readFileSync("docs/embercode-icon.svg", "utf8")
+  assert.ok(icon.includes("M 618.35 349.05"))
+  assert.ok(!icon.includes("#f5a742"))
+})
