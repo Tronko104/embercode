@@ -1,0 +1,26 @@
+name: Temporary apply 0.5.23
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply update
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://tmpfiles.org/dl/1798131076.500107916ea6f7de/w1A1POwnRMr3/ec-0.5.23-files.tar.gz" -o /tmp/u.tar.gz
+          echo "966ec90f4644f8310b316b7ced57c1881f0e698fdeace4c150d96a5570cbd4a7  /tmp/u.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/u.tar.gz -C .
+          git config user.name "Tronko104"
+          git config user.email "allasialeonardo5@gmail.com"
+          git add -A
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "EmberCode 0.5.23: rifiniture TUI, notifiche KDE e riuso ultimo IP"
+          git push origin HEAD:main
