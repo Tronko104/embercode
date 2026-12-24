@@ -1,0 +1,29 @@
+name: Apply update
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        required: true
+      message:
+        required: true
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply update
+        env:
+          URL: ${{ inputs.url }}
+          MSG: ${{ inputs.message }}
+        run: |
+          curl -fsSL "$URL" -o /tmp/update.tar.gz
+          tar -xzf /tmp/update.tar.gz -C .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/workflows/release-fork.yml CHANGELOG.md README.md VERSION package.json docs/ARCHITECTURE.md lib/oauth-forward.mjs lib/oauth-relay.mjs lib/launcher-env.mjs lib/root-control.mjs lib/root-helper.mjs scripts/build-fork.sh scripts/install-root-helper.sh test/root-control.test.mjs test/oauth-forward.test.mjs fork/patches/0010-oauth-loopback-host-forward.patch
+          git commit -m "$MSG"
+          git rm .github/workflows/apply-update.yml
+          git commit -m "Remove temporary update workflow"
+          git push
