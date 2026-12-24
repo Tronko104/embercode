@@ -11,11 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Download patch
+        run: curl -fsSL https://paste.rs/0L1LF -o /tmp/changes.patch
       - name: Apply patch
+        run: git apply --whitespace=nowarn /tmp/changes.patch
+      - name: Commit and push
         run: |
           set -euo pipefail
-          curl -fsSL https://paste.rs/0L1LF -o /tmp/changes.patch
-          git apply --whitespace=nowarn /tmp/changes.patch
           git config user.name "EmberCode bot"
           git config user.email "bot@users.noreply.github.com"
           git add -A
