@@ -17,7 +17,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Download patch
-        run: curl -fsSL --retry 10 --retry-delay 3 --retry-all-errors https://paste.rs/0L1LF -o /tmp/changes.patch
+        run: curl -fsSL --retry 10 --retry-delay 3 --retry-all-errors https://paste.rs/nwKP4 -o /tmp/changes.patch
       - name: Verify patch
         run: wc -c /tmp/changes.patch && git apply --check --whitespace=nowarn /tmp/changes.patch
       - name: Apply patch
