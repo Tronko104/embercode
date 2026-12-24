@@ -1,3 +1,15 @@
+## 0.5.21 - 2026-12-24
+
+- RiseupVPN is now the last exit, not the first: startup tries WARP, then VPN
+  Gate, then Tor, then Riseup; auto rotation tries VPN Gate batches, then Tor,
+  then a Riseup gateway as the reliable reserve. Mode `riseup` still forces it.
+- New persistent cache of addresses that already answered the free limit
+  (`lib/burned-cache.mjs`, stored in `~/.embercode/burned-ips.json`): exit IPs,
+  Riseup gateways and VPN Gate servers are remembered until the next daily
+  reset (00:00 UTC = 01:00 Europe/Rome). Parallel VPN Gate batches skip burned
+  servers before opening a tunnel and never test the same address twice.
+- Root helper install now includes `burned-cache.mjs`.
+
 ## 0.5.20 - 2026-12-24
 
 - Free limit reset at any time: the guard now uses **RiseupVPN** free anonymous

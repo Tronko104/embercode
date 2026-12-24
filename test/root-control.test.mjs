@@ -112,7 +112,7 @@ test("the control server reports VPN Gate as unavailable when openvpn is missing
   }
 })
 
-test("auto rotation tries a fresh Riseup gateway before VPN Gate and Tor", async () => {
+test("auto rotation tries VPN Gate and Tor before a Riseup gateway", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-ctl-test-"))
   const socketPath = path.join(dir, "guard.sock")
   let riseupCalls = 0
@@ -139,11 +139,11 @@ test("auto rotation tries a fresh Riseup gateway before VPN Gate and Tor", async
     freshTunnel: async () => ({ ip: "198.51.100.9" }),
     freshGateTunnel: async () => {
       gateCalls++
-      return { ip: "198.51.100.10" }
+      throw new Error("all gate exits limited")
     },
     freshTorTunnel: async () => {
       torCalls++
-      return { ip: "198.51.100.12" }
+      throw new Error("all tor exits limited")
     },
     freshRiseupTunnel: async (baseline, opts) => {
       riseupCalls++
@@ -162,9 +162,9 @@ test("auto rotation tries a fresh Riseup gateway before VPN Gate and Tor", async
     assert.equal(res.ok, true)
     assert.equal(res.via, "Riseup")
     assert.equal(res.ip, "198.51.100.11")
+    assert.equal(gateCalls, 1)
+    assert.equal(torCalls, 1)
     assert.equal(riseupCalls, 1)
-    assert.equal(gateCalls, 0)
-    assert.equal(torCalls, 0)
   } finally {
     await new Promise((resolve) => control.server.close(resolve))
     fs.rmSync(dir, { recursive: true, force: true })
