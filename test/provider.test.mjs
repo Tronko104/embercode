@@ -59,6 +59,37 @@ test("streamChatCompletion assembles text, tool calls and finish", async () => {
   }
 })
 
+test("streamChatCompletion stops at [DONE] even when the server keeps the connection open", async () => {
+  let hold = null
+  const { server, url } = await startServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" })
+    res.write('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n')
+    res.write("data: [DONE]\n\n")
+    hold = setTimeout(() => res.end(), 15000)
+    hold.unref?.()
+  })
+  let guard = null
+  try {
+    const result = await Promise.race([
+      collect(streamChatCompletion({
+        baseURL: `${url}/v1`,
+        model: "m",
+        messages: [{ role: "user", content: "hi" }]
+      })),
+      new Promise((_, reject) => {
+        guard = setTimeout(() => reject(new Error("stream hung after [DONE]")), 1500)
+      })
+    ])
+    assert.equal(result.filter((e) => e.type === "text").map((e) => e.text).join(""), "ok")
+    assert.equal(result.at(-1).finishReason, "stop")
+  } finally {
+    if (guard) clearTimeout(guard)
+    if (hold) clearTimeout(hold)
+    server.closeAllConnections?.()
+    server.close()
+  }
+})
+
 test("streamFallbackCompletion streams SSE incrementally", async () => {
   let seenPath = null
   let seenAuth = null

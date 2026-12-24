@@ -4,7 +4,7 @@ import fs from "node:fs"
 import os from "node:os"
 import net from "node:net"
 import path from "node:path"
-import { createControlServer } from "../lib/root-control.mjs"
+import { createControlServer, makeChildEnv } from "../lib/root-control.mjs"
 
 const me = typeof process.getuid === "function" ? process.getuid() : 0
 const myGid = typeof process.getgid === "function" ? process.getgid() : 0
@@ -24,6 +24,28 @@ function request(sock, payload) {
     conn.on("error", (err) => resolve({ ok: false, error: err.message }))
   })
 }
+
+test("the guarded child env uses the real egress backend and country from state", () => {
+  const base = {
+    user: "tester",
+    userHome: "/home/tester",
+    home: "/home/tester/.embercode",
+    root: "/repo",
+    term: "xterm",
+    lang: "C.UTF-8",
+    socketPath: "/tmp/guard.sock",
+    token: "t",
+    gateAvailable: true,
+    state: { via: "Tor", country: "IT", server: { host: "exit" } }
+  }
+  const env = makeChildEnv(base, "198.51.100.1", ["192.0.2.1"])
+  assert.equal(env.EMBERCODE_EGRESS_VIA, "Tor")
+  assert.equal(env.EMBERCODE_EGRESS_COUNTRY, "IT")
+  assert.equal(env.EMBERCODE_EGRESS_SERVER, JSON.stringify({ host: "exit" }))
+  const fallback = makeChildEnv({ ...base, state: {} }, "198.51.100.2", [])
+  assert.equal(fallback.EMBERCODE_EGRESS_VIA, "WARP")
+  assert.equal(fallback.EMBERCODE_EGRESS_COUNTRY, "")
+})
 
 test("the control server enforces the token and handles rotate/check", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-ctl-test-"))

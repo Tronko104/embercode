@@ -4,7 +4,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { spawnSync } from "node:child_process"
-import { resolvePath, toolReadFile, toolWriteFile, toolEditFile, toolListDir, toolGrep } from "../lib/tools.mjs"
+import { resolvePath, toolReadFile, toolWriteFile, toolEditFile, toolListDir, toolGrep, MAX_OUTPUT_CHARS, MAX_READ_BYTES } from "../lib/tools.mjs"
 
 function setup() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-tools-"))
@@ -115,6 +115,34 @@ test("file tools reject non-regular files such as a FIFO", () => {
   assert.equal(write.ok, false)
   assert.match(write.output, /not a regular file/)
   assert.equal(fs.lstatSync(fifo).isFIFO(), true)
+})
+
+test("toolReadFile streams the requested lines and rejects binary or oversized files", () => {
+  const { proj } = setup()
+  const lines = Array.from({ length: 5000 }, (_, i) => `line ${i + 1}`).join("\n") + "\n"
+  fs.writeFileSync(path.join(proj, "many.txt"), lines)
+  const slice = toolReadFile(proj, { path: "many.txt", offset: 2500, limit: 3 })
+  assert.equal(slice.ok, true)
+  assert.match(slice.output, /^ 2500\tline 2500/m)
+  assert.match(slice.output, / 2502\tline 2502/)
+  assert.doesNotMatch(slice.output, /\tline 1\n/)
+  assert.match(slice.output, /more lines/)
+
+  fs.writeFileSync(path.join(proj, "bin.dat"), "abc\u0000def\n")
+  const bin = toolReadFile(proj, { path: "bin.dat" })
+  assert.equal(bin.ok, false)
+  assert.match(bin.output, /binary/)
+
+  fs.writeFileSync(path.join(proj, "huge.txt"), "x".repeat(MAX_READ_BYTES + 1))
+  const huge = toolReadFile(proj, { path: "huge.txt" })
+  assert.equal(huge.ok, false)
+  assert.match(huge.output, /too large/)
+
+  fs.writeFileSync(path.join(proj, "long.txt"), "x".repeat(MAX_OUTPUT_CHARS + 5000) + "\n")
+  const long = toolReadFile(proj, { path: "long.txt", limit: 1 })
+  assert.equal(long.ok, true)
+  assert.ok(long.output.length <= MAX_OUTPUT_CHARS)
+  assert.match(long.output, /output truncated/)
 })
 
 test("toolWriteFile writes atomically and preserves the file mode", () => {

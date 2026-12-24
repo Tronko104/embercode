@@ -282,15 +282,18 @@ test("narrow terminals stack the ember/code blocks or use plain text", () => {
   })
 })
 
-test("the update notice is centered, fits the terminal and truncates when very narrow", () => {
+test("the update notice is centered, wraps to fit the terminal and shows the full message", () => {
   withScreen(
     (tui, lastFrame) => {
       tui.updateAvailable = "0.5.26"
       tui.render()
       const lines = stripAnsi(lastFrame()).split("\n")
-      const notice = lines.find((line) => line.includes("/update per installare EmberCode v0.5.26"))
-      assert.ok(notice, "update notice must appear in the main menu")
-      assert.equal(notice.indexOf("/update"), Math.floor((48 - 40) / 2))
+      const first = lines.find((line) => line.includes("Nuova versione di EmberCode v0.5.26"))
+      const second = lines.find((line) => line.includes("/update per installare"))
+      assert.ok(first, "update notice must appear in the main menu")
+      assert.ok(second, "update notice must keep the /update hint")
+      assert.equal(first.indexOf("Nuova versione"), Math.floor((48 - first.trim().length) / 2))
+      assert.equal(second.indexOf("disponibile,"), Math.floor((48 - second.trim().length) / 2))
       assert.match(lines.find((l) => l.includes("Ask anything")), /Ask anything/)
     },
     { cols: 48, rows: 28 }
@@ -300,11 +303,14 @@ test("the update notice is centered, fits the terminal and truncates when very n
     (tui, lastFrame) => {
       tui.updateAvailable = "0.5.26"
       tui.render()
-      const lines = stripAnsi(lastFrame()).split("\n")
-      const notice = lines.find((line) => line.includes("/update"))
-      assert.ok(notice, "update notice must appear on a very narrow terminal")
-      assert.ok(notice.includes("…"))
-      assert.ok(visibleLength(notice.trimEnd()) <= 40)
+      const frame = stripAnsi(lastFrame())
+      const first = frame.split("\n").find((line) => line.includes("Nuova versione di EmberCode v0.5.26"))
+      const second = frame.split("\n").find((line) => line.includes("/update per installare"))
+      assert.ok(first, "update notice must wrap on a narrow terminal")
+      assert.ok(second, "update hint must stay visible on a narrow terminal")
+      assert.ok(visibleLength(first.trim()) <= 40)
+      assert.ok(visibleLength(second.trim()) <= 40)
+      assert.doesNotMatch(first + second, /…/)
     },
     { cols: 40, rows: 28 }
   )

@@ -38,3 +38,14 @@ test("the update banner gets enough width and the build applies the patch", () =
   const banner = readPatch("0013-update-banner-width.patch")
   assert.match(banner, /UpdateNotification width=\{Math\.max\(logoWidth\(\), Math\.min\(56, dimensions\(\)\.width - 2\)\)\}/)
 })
+
+test("the main menu update notice says a new EmberCode version is available and points to /update", () => {
+  const build = fs.readFileSync("scripts/build-fork.sh", "utf8")
+  assert.match(build, /0015-embercode-update-notice\.patch/)
+  assert.match(build, /Nuova versione di EmberCode v/)
+  const notice = readPatch("0015-embercode-update-notice.patch")
+  assert.match(notice, /Nuova versione di EmberCode v\$\{state\.version\} disponibile,/)
+  assert.ok(notice.includes('"/update"'))
+  assert.ok(notice.includes('" per installare"'))
+  assert.match(notice, /flexDirection="column"/)
+})

@@ -1,0 +1,54 @@
+--- a/packages/tui/src/routes/home.tsx
++++ b/packages/tui/src/routes/home.tsx
+@@ -158,43 +158,47 @@
+   })
+ 
+   return (
+     <Show when={update.notification()} keyed>
+       {(state) => {
+         const remote = state.source === "server" && state.remote
+         return (
+           <Show when={!remote || state.type === "available"}>
+             <box
+               flexShrink={0}
+-              flexDirection="row"
+-              justifyContent="center"
++              flexDirection="column"
++              alignItems="center"
+               width={props.width}
+               maxWidth="100%"
+-              gap={1}
+               backgroundColor={hovered() ? theme.background.action.primary.hovered : undefined}
+               onMouseOver={() => setHovered(true)}
+               onMouseOut={() => setHovered(false)}
+               onMouseUp={() => {
+                 if (remote) return update.dismiss()
+                 if (state.type === "installed") return exit()
+                 update.open?.("notification")
+               }}
+             >
++              <Show when={!remote && state.type === "available"}>
++                <FadeInText fg={theme.text.muted} backdrop={backdrop()}>
++                  {`Nuova versione di EmberCode v${state.version} disponibile,`}
++                </FadeInText>
++              </Show>
+               <FadeInText fg={theme.text.muted} backdrop={backdrop()}>
+                 <Show when={!remote}>
+                   <span style={{ fg: theme.text.action.primary.selected }}>
+                     {state.type === "installed" ? "/exit" : "/update"}
+                   </span>
+                 </Show>
+                 {remote
+                   ? "remote server update available"
+                   : state.type === "installed"
+                     ? ` restart to use EmberCode v${state.version}`
+-                    : ` per installare EmberCode v${state.version}`}
++                    : " per installare"}
+               </FadeInText>
+             </box>
+           </Show>
+         )
+       }}
+     </Show>
+   )
+ }

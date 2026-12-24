@@ -1,3 +1,36 @@
+## 0.5.28 - 2026-12-24
+
+- **nft opzionale**: rimosso `nft` dai binari obbligatori del root helper;
+  `scripts/install-online.sh` installa `nftables` e `embercode doctor` avvisa
+  senza bloccare se manca. Senza `nft` Tor non parte, ma WARP, VPN Gate e
+  Riseup funzionano come prima.
+- **RiseupVPN sicuro**: `parseRiseupGateways` valida `ip_address` (solo IPv4 o
+  IPv6 con `net.isIP`), `host` (solo caratteri hostname) e `port` (1..65535) e
+  scarta i gateway non validi; la configurazione OpenVPN usa la allowlist
+  condivisa delle direttive e rifiuta endpoint o percorsi con newline.
+- **Guard piu affidabile**: `checkTunnel` considera anche l'interfaccia Tor,
+  `routeReady` verifica che il `dev` della route sia proprio quello richiesto,
+  `ensureTorStarted` installa il filtro nftables prima della route predefinita
+  e prima di avviare Tor, `freshTorTunnel` rimuove il tunnel su ogni errore
+  dopo l'avvio e `freshGateTunnel` assegna il vincitore prima di toccare la
+  namespace principale (niente race tra worker).
+- **Ambiente del figlio guardato**: `EMBERCODE_EGRESS_VIA` legge
+  `state.via` (non piu un campo inesistente) e viene passato anche
+  `EMBERCODE_EGRESS_COUNTRY`.
+- **Provider e strumenti**: lo stream SSE si ferma davvero su `[DONE]` senza
+  attendere il timeout; il timeout di bash uccide l'intero process group
+  (SIGTERM, poi SIGKILL); `toolReadFile` legge a blocchi, si ferma dopo
+  `offset+limit` righe, rifiuta file binari o oltre 2 MiB e taglia l'output a
+  `MAX_OUTPUT_CHARS`.
+- **Avviso update nel menu principale** (patch fork
+  `0015-embercode-update-notice.patch`): il menu mostra
+  `Nuova versione di EmberCode vX disponibile, /update per installare`; `/update`
+  continua a installare solo EmberCode. Il renderer standalone avvolge il testo
+  su terminali stretti senza nascondere `/update`.
+- **Compatibilita**: `oh-my-opencode-slim` 3.0.10 e le 15 skill Superpowers
+  restano invariati; test aggiunti per verificare che config utente e skill
+  esistenti non vengano modificate.
+
 ## 0.5.27 - 2026-12-24
 
 - **oh-my-opencode-slim preinstallato**: all'avvio EmberCode registra il plugin

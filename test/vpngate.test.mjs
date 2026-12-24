@@ -5,6 +5,7 @@ import {
   createVpnGate,
   parseVpnGateCsv,
   pickNextServer,
+  isAllowedOvpnDirective,
   sanitizeOvpnConfig
 } from "../lib/vpngate.mjs"
 
@@ -197,6 +198,14 @@ test("sanitizeOvpnConfig keeps tls-crypt-v2 and peer-fingerprint base64 blocks",
   const clean = sanitizeOvpnConfig(cfg)
   assert.match(clean, /<tls-crypt-v2>\nQUJD\n<\/tls-crypt-v2>/)
   assert.match(clean, /<peer-fingerprint>\nREM1\n<\/peer-fingerprint>/)
+})
+
+test("the shared OpenVPN directive allowlist accepts safe lines and rejects script directives", () => {
+  assert.equal(isAllowedOvpnDirective("remote 51.159.1.1 443"), true)
+  assert.equal(isAllowedOvpnDirective("route-nopull"), true)
+  assert.equal(isAllowedOvpnDirective("up /tmp/evil.sh"), false)
+  assert.equal(isAllowedOvpnDirective("script-security 2"), false)
+  assert.equal(isAllowedOvpnDirective("plugin /tmp/evil.so"), false)
 })
 
 test("pickNextServer never repeats a server already tried", () => {

@@ -6,7 +6,9 @@ import path from "node:path"
 import {
   NOTIFY_EVENTS,
   OMO_PACKAGE,
+  OMO_VERSION,
   SUPERPOWERS_COMMIT,
+  SUPERPOWERS_SKILLS,
   defaultNotifyConfig,
   defaultSlimConfig,
   parseJsonc,
@@ -139,6 +141,48 @@ test("the EmberCode identity prompt carries the required identity and difference
   assert.match(agents, /EmberCode/)
   assert.match(agents, /Tronko104\/embercode/)
   assert.match(agents, /docs\/EMBERCODE-IDENTITY\.md/)
+})
+
+test("Slim 3.0.10 and all 15 Superpowers skills leave existing user config untouched", () => {
+  assert.equal(OMO_VERSION, "3.0.10")
+  assert.equal(SUPERPOWERS_SKILLS.length, 15)
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-addons-compat-"))
+  const app = path.join(root, "app")
+  const data = path.join(root, "home", ".embercode")
+  const cwd = path.join(root, "project")
+  fs.mkdirSync(path.join(app, "docs"), { recursive: true })
+  fs.copyFileSync(path.join(process.cwd(), "docs", "EMBERCODE-IDENTITY.md"), path.join(app, "docs", "EMBERCODE-IDENTITY.md"))
+  fs.writeFileSync(path.join(app, "docs", "embercode-icon.svg"), "<svg/>")
+  for (const name of SUPERPOWERS_SKILLS) {
+    const dir = path.join(app, "vendor", "superpowers", "skills", name)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, "SKILL.md"), `---\nname: ${name}\n---\n`)
+  }
+  fs.mkdirSync(cwd, { recursive: true })
+  const opencodeConfigDir = path.join(data, "tui", "config", "opencode")
+  fs.mkdirSync(opencodeConfigDir, { recursive: true })
+  const opencodePath = path.join(opencodeConfigDir, "opencode.jsonc")
+  const slimPath = path.join(opencodeConfigDir, "oh-my-opencode-slim.jsonc")
+  fs.writeFileSync(opencodePath, '{\n  // keep me\n  "theme": "custom",\n  "plugins": ["my-plugin"],\n}\n')
+  fs.writeFileSync(slimPath, '{ "preset": "my-own", "presets": { "my-own": {} } }\n')
+  const userSkill = path.join(opencodeConfigDir, "skills", "brainstorming")
+  fs.mkdirSync(userSkill, { recursive: true })
+  fs.writeFileSync(path.join(userSkill, "SKILL.md"), "USER SKILL")
+
+  const result = prepareEmberCodeAddons({ root: app, dataDirPath: data, cwd, opencodeConfigDir })
+  const opencode = parseJsonc(fs.readFileSync(opencodePath, "utf8"))
+  assert.equal(opencode.theme, "custom")
+  assert.deepEqual(opencode.plugins, ["my-plugin", OMO_PACKAGE])
+  assert.equal(fs.readFileSync(slimPath, "utf8"), '{ "preset": "my-own", "presets": { "my-own": {} } }\n')
+  assert.equal(fs.readFileSync(path.join(userSkill, "SKILL.md"), "utf8"), "USER SKILL")
+  assert.deepEqual(result.superpowers.skipped, ["brainstorming"])
+  assert.equal(result.superpowers.installed.length, 14)
+  for (const name of SUPERPOWERS_SKILLS) {
+    const managed = path.join(opencodeConfigDir, "skills", "superpowers", name, "SKILL.md")
+    if (name === "brainstorming") assert.equal(fs.existsSync(managed), false)
+    else assert.ok(fs.existsSync(managed), `missing managed skill ${name}`)
+  }
+  fs.rmSync(root, { recursive: true, force: true })
 })
 
 test("parseJsonc handles comments and trailing commas", () => {

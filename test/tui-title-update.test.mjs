@@ -166,7 +166,7 @@ test("the startup version check shows the update notice on the home screen only 
       await tui.checkUpdate()
       tui.render()
       const frame = lastFrame()
-      assert.match(frame, /\/update per installare EmberCode v0\.4\.4/)
+      assert.match(frame, /Nuova versione di EmberCode v0\.4\.4 disponibile, \/update per installare/)
       assert.match(frame, /Ask anything…/)
     }
   )
@@ -178,7 +178,7 @@ test("the startup version check shows the update notice on the home screen only 
     async (tui, lastFrame) => {
       await tui.checkUpdate()
       tui.render()
-      assert.doesNotMatch(lastFrame(), /per installare EmberCode/)
+      assert.doesNotMatch(lastFrame(), /Nuova versione di EmberCode|\/update per installare/)
       assert.equal(tui.updateAvailable, null)
     }
   )
@@ -192,7 +192,7 @@ test("the startup version check shows the update notice on the home screen only 
     async (tui, lastFrame) => {
       await tui.checkUpdate()
       tui.render()
-      assert.doesNotMatch(lastFrame(), /per installare EmberCode/)
+      assert.doesNotMatch(lastFrame(), /Nuova versione di EmberCode|\/update per installare/)
       assert.equal(tui.updateAvailable, null)
     }
   )
@@ -216,7 +216,7 @@ test("/update installs EmberCode, clears the notice and says to restart", async 
       assert.equal(tui.updateAvailable, null)
       const frame = lastFrame()
       assert.match(frame, /EmberCode v0\.4\.4 installed · restart embercode/)
-      assert.doesNotMatch(frame, /per installare EmberCode/)
+      assert.doesNotMatch(frame, /\/update per installare/)
     }
   )
 })

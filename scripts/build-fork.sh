@@ -92,6 +92,11 @@ if [ -f "$NOTIFY_PATCH" ] && ! grep -q "decideEmberCodeNotification" "$SRC/packa
   echo "-> applico la patch EmberCode notifiche native..." >&2
   (cd "$SRC" && patch -p1 --forward < "$NOTIFY_PATCH")
 fi
+UPDATE_NOTICE_PATCH="$DIR/fork/patches/0015-embercode-update-notice.patch"
+if [ -f "$UPDATE_NOTICE_PATCH" ] && ! grep -q "Nuova versione di EmberCode v" "$SRC/packages/tui/src/routes/home.tsx"; then
+  echo "-> applico la patch EmberCode avviso update..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$UPDATE_NOTICE_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in
