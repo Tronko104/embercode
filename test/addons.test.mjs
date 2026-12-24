@@ -6,12 +6,15 @@ import path from "node:path"
 import {
   NOTIFY_EVENTS,
   OMO_PACKAGE,
+  OMO_TUI_CHUNK_FILE,
   OMO_VERSION,
   SUPERPOWERS_COMMIT,
   SUPERPOWERS_SKILLS,
   defaultNotifyConfig,
   defaultSlimConfig,
+  migrateSlimConfig,
   parseJsonc,
+  patchCachedSlimTui,
   prepareEmberCodeAddons
 } from "../lib/addons.mjs"
 import { embercodeIdentityPrompt } from "../lib/identity-prompt.mjs"
@@ -58,9 +61,10 @@ test("prepareEmberCodeAddons registers Slim, generates presets and installs Supe
   assert.equal(opencode.theme, "custom")
   assert.deepEqual(opencode.plugins, ["my-plugin", OMO_PACKAGE])
   assert.equal(result.slimPlugin.changed, true)
-  // Existing Slim config is never overwritten.
+  // Existing Slim config is migrated: default preset unset, user presets kept.
   assert.equal(result.slimConfig.created, false)
-  assert.equal(fs.readFileSync(slimPath, "utf8"), '{ "preset": "my-own", "presets": { "my-own": {} } }\n')
+  assert.equal(result.slimConfig.migrated, true)
+  assert.deepEqual(JSON.parse(fs.readFileSync(slimPath, "utf8")), { presets: { "my-own": {} } })
   // Superpowers copied only non-colliding skills; the user's brainstorming skill is untouched.
   assert.equal(fs.readFileSync(path.join(userSkill, "SKILL.md"), "utf8"), "USER SKILL")
   assert.deepEqual(result.superpowers.skipped, ["brainstorming"])
@@ -90,7 +94,7 @@ test("prepareEmberCodeAddons registers Slim, generates presets and installs Supe
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-test("prepareEmberCodeAddons creates a fresh Slim config with both upstream presets and preserves notify edits", () => {
+test("prepareEmberCodeAddons creates a fresh Slim config with no presets and preserves notify edits", () => {
   const { root, app, data, cwd } = fixture()
   const opencodeConfigDir = path.join(data, "tui", "config", "opencode")
   const first = prepareEmberCodeAddons({ root: app, dataDirPath: data, cwd, opencodeConfigDir })
@@ -99,11 +103,10 @@ test("prepareEmberCodeAddons creates a fresh Slim config with both upstream pres
   const opencode = JSON.parse(fs.readFileSync(path.join(opencodeConfigDir, "opencode.json"), "utf8"))
   assert.deepEqual(opencode.plugins, [OMO_PACKAGE])
   const slim = JSON.parse(fs.readFileSync(path.join(opencodeConfigDir, "oh-my-opencode-slim.json"), "utf8"))
-  assert.equal(slim.preset, "openai")
-  assert.ok(slim.presets.openai.orchestrator.model)
-  assert.ok(slim.presets["opencode-go"].orchestrator.model)
+  assert.equal(slim.preset, undefined)
+  assert.deepEqual(slim.presets, {})
   assert.ok(slim.$schema.includes("oh-my-opencode-slim.schema.json"))
-  assert.deepEqual(defaultSlimConfig().presets.openai, slim.presets.openai)
+  assert.deepEqual(defaultSlimConfig().presets, {})
 
   // User edits to notify.json survive the next startup/update.
   const notifyPath = path.join(data, "notify.json")
@@ -173,7 +176,7 @@ test("Slim 3.0.10 and all 15 Superpowers skills leave existing user config untou
   const opencode = parseJsonc(fs.readFileSync(opencodePath, "utf8"))
   assert.equal(opencode.theme, "custom")
   assert.deepEqual(opencode.plugins, ["my-plugin", OMO_PACKAGE])
-  assert.equal(fs.readFileSync(slimPath, "utf8"), '{ "preset": "my-own", "presets": { "my-own": {} } }\n')
+  assert.deepEqual(JSON.parse(fs.readFileSync(slimPath, "utf8")), { presets: { "my-own": {} } })
   assert.equal(fs.readFileSync(path.join(userSkill, "SKILL.md"), "utf8"), "USER SKILL")
   assert.deepEqual(result.superpowers.skipped, ["brainstorming"])
   assert.equal(result.superpowers.installed.length, 14)
@@ -187,4 +190,50 @@ test("Slim 3.0.10 and all 15 Superpowers skills leave existing user config untou
 
 test("parseJsonc handles comments and trailing commas", () => {
   assert.deepEqual(parseJsonc('{\n // c\n "a": 1,\n "b": [1, 2,],\n}'), { a: 1, b: [1, 2] })
+})
+
+test("migrateSlimConfig removes openai and opencode-go, unsets the default preset and keeps the rest", () => {
+  const { root, app, data, cwd } = fixture()
+  const opencodeConfigDir = path.join(data, "tui", "config", "opencode")
+  fs.mkdirSync(opencodeConfigDir, { recursive: true })
+  const slimPath = path.join(opencodeConfigDir, "oh-my-opencode-slim.json")
+  fs.writeFileSync(
+    slimPath,
+    JSON.stringify({
+      $schema: "x",
+      preset: "openai",
+      presets: {
+        openai: { orchestrator: { model: "openai/gpt" } },
+        "opencode-go": { orchestrator: { model: "opencode-go/x" } },
+        mine: { orchestrator: { model: "opencode/deepseek" } }
+      },
+      other: true
+    })
+  )
+  const first = prepareEmberCodeAddons({ root: app, dataDirPath: data, cwd, opencodeConfigDir })
+  assert.equal(first.slimConfig.migrated, true)
+  const migrated = JSON.parse(fs.readFileSync(slimPath, "utf8"))
+  assert.equal(migrated.preset, undefined)
+  assert.equal(migrated.presets.openai, undefined)
+  assert.equal(migrated.presets["opencode-go"], undefined)
+  assert.ok(migrated.presets.mine.orchestrator.model)
+  assert.equal(migrated.other, true)
+  // Already clean: second startup leaves the file untouched.
+  const second = prepareEmberCodeAddons({ root: app, dataDirPath: data, cwd, opencodeConfigDir })
+  assert.equal(second.slimConfig.migrated, false)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test("patchCachedSlimTui only replaces the pinned Slim 3.0.10 TUI chunk", () => {
+  const { root, app, data } = fixture()
+  const pkg = path.join(data, "tui", "cache", "opencode", "npm", "oh-my-opencode-slim@latest", "123", "node_modules", "oh-my-opencode-slim", "dist", "chunks")
+  fs.mkdirSync(pkg, { recursive: true })
+  const chunk = path.join(pkg, OMO_TUI_CHUNK_FILE)
+  // Unknown upstream content: never touched.
+  fs.writeFileSync(chunk, "export const other = 1\n")
+  const skipped = patchCachedSlimTui({ dataDirPath: data })
+  assert.equal(skipped.patched, 0)
+  assert.equal(skipped.skipped, 1)
+  assert.equal(fs.readFileSync(chunk, "utf8"), "export const other = 1\n")
+  fs.rmSync(root, { recursive: true, force: true })
 })
