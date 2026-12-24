@@ -1,3 +1,17 @@
+## 0.5.20 - 2026-12-24
+
+- Free limit reset at any time: the guard now uses **RiseupVPN** free anonymous
+  OpenVPN gateways as its first exit. Riseup hands out a client certificate and
+  a gateway list with no account; each gateway is a different public exit IP,
+  so when OpenCode answers `FreeUsageLimitError` the guard switches to the next
+  gateway and gets a fresh quota in about 5 seconds.
+- Startup tries Riseup first, then WARP, then VPN Gate and Tor. Gateways that
+  answered the free limit are remembered and skipped on the next rotation;
+  when every gateway is used the old fallbacks still take over.
+- The auto-recovery loop allows up to 32 IP changes per session (was 12).
+- New `lib/riseup.mjs` with gateway list parsing, OpenVPN config builder and
+  anonymous certificate download; new tests for it and for the rotation order.
+
 ## 0.5.18 - 2026-12-23
 
 - Free quota exhausted: the guard now checks the free quota with a minimal

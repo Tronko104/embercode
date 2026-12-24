@@ -111,3 +111,62 @@ test("the control server reports VPN Gate as unavailable when openvpn is missing
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("auto rotation tries a fresh Riseup gateway before VPN Gate and Tor", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-ctl-test-"))
+  const socketPath = path.join(dir, "guard.sock")
+  let riseupCalls = 0
+  let gateCalls = 0
+  let torCalls = 0
+  const control = await createControlServer({
+    socketPath,
+    token: "t",
+    uid: me,
+    gid: myGid,
+    user: "tester",
+    userHome: dir,
+    home: dir,
+    root: dir,
+    term: "xterm",
+    lang: "C.UTF-8",
+    xdg: "",
+    baselineHostIps: [],
+    state: { ip: null, via: "WARP" },
+    gateAvailable: true,
+    torAvailable: true,
+    riseupAvailable: true,
+    socketOwnerUid: me,
+    freshTunnel: async () => ({ ip: "198.51.100.9" }),
+    freshGateTunnel: async () => {
+      gateCalls++
+      return { ip: "198.51.100.10" }
+    },
+    freshTorTunnel: async () => {
+      torCalls++
+      return { ip: "198.51.100.12" }
+    },
+    freshRiseupTunnel: async (baseline, opts) => {
+      riseupCalls++
+      assert.equal(opts.probe.model, "deepseek-v4.1-flash-free")
+      return { ip: "198.51.100.11", server: { country: "Paris", countryCode: "" }, via: "Riseup", probe: { ok: true } }
+    },
+    checkTunnel: async () => "198.51.100.11"
+  })
+  try {
+    const res = await request(socketPath, {
+      cmd: "rotate",
+      mode: "auto",
+      probe: { model: "deepseek-v4.1-flash-free", sessionID: "s", projectID: "p", cwd: "/tmp", timeoutMs: 20000 },
+      token: "t"
+    })
+    assert.equal(res.ok, true)
+    assert.equal(res.via, "Riseup")
+    assert.equal(res.ip, "198.51.100.11")
+    assert.equal(riseupCalls, 1)
+    assert.equal(gateCalls, 0)
+    assert.equal(torCalls, 0)
+  } finally {
+    await new Promise((resolve) => control.server.close(resolve))
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
