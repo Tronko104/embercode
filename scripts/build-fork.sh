@@ -72,6 +72,11 @@ if [ -f "$OAUTH_PATCH" ] && ! grep -q "EmberCode: closing the dialog must not ki
   echo "-> applico la patch EmberCode OAuth dialog..." >&2
   (cd "$SRC" && patch -p1 --forward < "$OAUTH_PATCH")
 fi
+LOOPBACK_PATCH="$DIR/fork/patches/0010-oauth-loopback-host-forward.patch"
+if [ -f "$LOOPBACK_PATCH" ] && ! grep -q "EmberCode: let the host browser reach a loopback callback listener through the guard" "$SRC/packages/core/src/oauth/loopback.ts"; then
+  echo "-> applico la patch EmberCode OAuth loopback host forward..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$LOOPBACK_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in

@@ -1,0 +1,69 @@
+--- a/packages/core/src/oauth/loopback.ts
++++ b/packages/core/src/oauth/loopback.ts
+@@ -2,7 +2,7 @@
+ 
+ import { Deferred, Effect, Exit } from "effect"
+ import type { IncomingMessage, ServerResponse } from "node:http"
+-import type { AddressInfo } from "node:net"
++import { createConnection, type AddressInfo } from "node:net"
+ import { OauthCallbackPage } from "./page.js"
+ import { OauthRedirect } from "./redirect.js"
+ 
+@@ -24,6 +24,44 @@
+     return { verifier, challenge } satisfies Pkce
+   })
+ 
++// EmberCode: inside the guard the TUI and its server live in an isolated network
++// namespace, so a callback listener on 127.0.0.1 there cannot be reached by the
++// browser on the host. Ask the privileged guard helper (over its control
++// socket) to forward the same port on the host loopback into this namespace for
++// the lifetime of the listener. Outside the guard this is a no-op.
++const guardOAuthForward = (port: number, close: boolean) =>
++  Effect.callback<void>((resume) => {
++    if (process.env.EMBERCODE_IN_GUARD !== "1") return resume(Effect.void)
++    const socketPath = process.env.EMBERCODE_CONTROL_SOCK || ""
++    const token = process.env.EMBERCODE_CONTROL_TOKEN || ""
++    if (!socketPath || !token || !Number.isInteger(port) || port <= 0) return resume(Effect.void)
++    let done = false
++    let timer: ReturnType<typeof setTimeout> | undefined
++    const finish = () => {
++      if (done) return
++      done = true
++      if (timer) clearTimeout(timer)
++      resume(Effect.void)
++    }
++    let connection: ReturnType<typeof createConnection>
++    try {
++      connection = createConnection(socketPath)
++    } catch {
++      finish()
++      return
++    }
++    timer = setTimeout(() => {
++      connection.destroy()
++      finish()
++    }, close ? 1000 : 3000)
++    connection.on("connect", () => {
++      connection.write(JSON.stringify({ cmd: close ? "oauth-close" : "oauth-forward", port, token }) + "\n")
++    })
++    connection.on("data", () => finish())
++    connection.on("error", () => finish())
++    connection.on("close", () => finish())
++  })
++
+ export interface LoopbackOptions {
+   /** Handles each request the browser makes to the callback listener. */
+   readonly handler: (request: IncomingMessage, response: ServerResponse) => void
+@@ -70,6 +108,12 @@
+         return Effect.fail(message === undefined ? error : new Error(message))
+       }),
+     )
++    // EmberCode: let the host browser reach a loopback callback listener through the guard.
++    const boundHost = options.host ?? "127.0.0.1"
++    if (boundHost === "127.0.0.1" || boundHost === "localhost" || boundHost === "::1") {
++      yield* guardOAuthForward(port, false)
++      yield* Effect.addFinalizer(() => guardOAuthForward(port, true))
++    }
+     return { port }
+   })
+ 

@@ -20,7 +20,9 @@ lib/launcher-doctor.mjs    `embercode doctor` output
 lib/root-helper.mjs        (root, via sudo) validates, starts the tunnel, launches the CLI
 lib/guard-sec.mjs          security checks: trusted binaries, trusted temp dirs, private folder, static inner script, staged wgcf copy
 lib/root-net.mjs           (root) namespace, tunnel install, egress verification and rotation
-lib/root-control.mjs       (root) environment for the guarded CLI and control socket for rotations
+lib/root-control.mjs       (root) environment for the guarded CLI and control socket for rotations and OAuth forwarding
+lib/oauth-forward.mjs      (root) host-side listener for an OAuth callback port, piped into the namespace
+lib/oauth-relay.mjs        (root, run as the user inside the namespace) stdio <-> 127.0.0.1 relay per connection
 lib/egress-check.mjs       IPv4 + IPv6 egress check run inside the namespace
 lib/warp.mjs               wgcf (WARP registration), profile, IP measurement and leak comparison
 lib/vpngate.mjs            VPN Gate public server list, OpenVPN config cleaning, server picker

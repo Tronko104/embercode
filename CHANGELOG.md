@@ -1,3 +1,19 @@
+## 0.5.22 - 2026-12-24
+
+- OAuth logins with a loopback callback (Composio and any other MCP/OAuth
+  integration) now work inside the guard. The TUI and its server run in the
+  isolated network namespace, so a callback listener on 127.0.0.1 there was
+  unreachable from the browser on the host (`ERR_CONNECTION_REFUSED`).
+- New fork patch `0010-oauth-loopback-host-forward.patch`: every loopback
+  callback listener asks the root helper, over the control socket, to forward
+  the same port on the host's 127.0.0.1 into the namespace for the lifetime of
+  the listener (and closes the forward when the OAuth attempt ends).
+- New root helper modules `oauth-forward.mjs` and `oauth-relay.mjs`: the host
+  listener pipes each browser connection through a short-lived relay inside the
+  namespace; ports 1024-65535 only, at most 8 at once, 15 minute safety expiry.
+  OAuth commands are handled outside the rotation queue so they never wait for
+  a tunnel change. Paste-redirect remains available as before.
+
 ## 0.5.21 - 2026-12-24
 
 - RiseupVPN is now the last exit, not the first: startup tries WARP, then VPN

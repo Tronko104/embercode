@@ -170,3 +170,102 @@ test("auto rotation tries VPN Gate and Tor before a Riseup gateway", async () =>
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("OAuth callback forwarding does not wait for a pending rotation", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-ctl-test-"))
+  const socketPath = path.join(dir, "guard.sock")
+  const opened = []
+  const closed = []
+  const control = await createControlServer({
+    socketPath,
+    token: "t",
+    uid: me,
+    gid: myGid,
+    user: "tester",
+    userHome: dir,
+    home: dir,
+    root: dir,
+    term: "xterm",
+    lang: "C.UTF-8",
+    xdg: "",
+    baselineHostIps: [],
+    state: { ip: null, via: "WARP" },
+    gateAvailable: false,
+    socketOwnerUid: me,
+    oauthForward: {
+      open: async (port) => {
+        opened.push(port)
+        if (Number(port) === 41235) throw new Error("host port 41235 is already in use")
+        return { port }
+      },
+      close: (port) => {
+        closed.push(port)
+        return true
+      }
+    },
+    freshTunnel: async () => {
+      await new Promise((r) => setTimeout(r, 400))
+      return { ip: "198.51.100.12" }
+    },
+    freshGateTunnel: async () => ({ ip: "198.51.100.13" }),
+    checkTunnel: async () => "198.51.100.12"
+  })
+  try {
+    const rotatePromise = request(socketPath, { cmd: "rotate", mode: "warp", token: "t" })
+    const started = Date.now()
+    const openedRes = await request(socketPath, { cmd: "oauth-forward", port: 41234, token: "t" })
+    const elapsed = Date.now() - started
+    assert.equal(openedRes.ok, true)
+    assert.equal(openedRes.port, 41234)
+    assert.deepEqual(opened, [41234])
+    assert.ok(elapsed < 300, `oauth-forward waited ${elapsed}ms behind a rotation`)
+    const closedRes = await request(socketPath, { cmd: "oauth-close", port: 41234, token: "t" })
+    assert.equal(closedRes.ok, true)
+    assert.equal(closedRes.closed, true)
+    assert.deepEqual(closed, [41234])
+    const busy = await request(socketPath, { cmd: "oauth-forward", port: 41235, token: "t" })
+    assert.equal(busy.ok, false)
+    assert.match(busy.error, /already in use/)
+    const bad = await request(socketPath, { cmd: "oauth-forward", port: 41234, token: "wrong" })
+    assert.equal(bad.ok, false)
+    assert.match(bad.error, /authentication failed/)
+    const rotate = await rotatePromise
+    assert.equal(rotate.ok, true)
+    assert.equal(rotate.ip, "198.51.100.12")
+  } finally {
+    await new Promise((resolve) => control.server.close(resolve))
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the control server reports OAuth forwarding as unavailable without the forwarder", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-ctl-test-"))
+  const socketPath = path.join(dir, "guard.sock")
+  const control = await createControlServer({
+    socketPath,
+    token: "t",
+    uid: me,
+    gid: myGid,
+    user: "tester",
+    userHome: dir,
+    home: dir,
+    root: dir,
+    term: "xterm",
+    lang: "C.UTF-8",
+    xdg: "",
+    baselineHostIps: [],
+    state: { ip: null, via: "WARP" },
+    gateAvailable: false,
+    socketOwnerUid: me,
+    freshTunnel: async () => ({ ip: "198.51.100.9" }),
+    checkTunnel: async () => "198.51.100.9"
+  })
+  try {
+    const res = await request(socketPath, { cmd: "oauth-forward", port: 41234, token: "t" })
+    assert.equal(res.ok, false)
+    assert.match(res.error, /not available/)
+  } finally {
+    await new Promise((resolve) => control.server.close(resolve))
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
