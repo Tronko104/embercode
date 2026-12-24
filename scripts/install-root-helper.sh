@@ -8,8 +8,16 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
-DEST="${EMBERCODE_HELPER_DIR:-/usr/local/libexec/embercode}"
+DEST_RAW="${EMBERCODE_HELPER_DIR:-/usr/local/libexec/embercode}"
 FILES="root-helper.mjs root-net.mjs root-control.mjs oauth-forward.mjs oauth-relay.mjs guard-sec.mjs warp.mjs vpngate.mjs riseup.mjs burned-cache.mjs last-egress.mjs egress-check.mjs wgcf.mjs"
+[ -n "$DEST_RAW" ] || { echo "Error: empty EMBERCODE_HELPER_DIR" >&2; exit 1; }
+DEST="$(realpath -m -- "$DEST_RAW" 2>/dev/null || true)"
+[ -n "$DEST" ] || { echo "Error: cannot resolve EMBERCODE_HELPER_DIR '$DEST_RAW'" >&2; exit 1; }
+case "$DEST" in
+  /|/usr|/usr/local|/bin|/etc|/home|/root|/var|/opt|/tmp)
+    echo "Error: refusing unsafe EMBERCODE_HELPER_DIR '$DEST_RAW'" >&2; exit 1 ;;
+esac
+[ "$(basename "$DEST")" = "embercode" ] || { echo "Error: refusing EMBERCODE_HELPER_DIR '$DEST_RAW': the path must end with embercode" >&2; exit 1; }
 
 mkdir -p "$DEST"
 chown root:root "$DEST"

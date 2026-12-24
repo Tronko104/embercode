@@ -1,3 +1,22 @@
+## 0.5.34 - 2026-12-24
+
+- **Sicurezza script**: `uninstall.sh`, `uninstall-root-helper.sh` e
+  `install-root-helper.sh` validano `EMBERCODE_INSTALL_DIR`, `BIN_DIR` e
+  `EMBERCODE_HELPER_DIR` prima di cancellare o cambiare proprietario.
+- **Addon e notifiche**: corretto il `catch` senza `err` in `addons.mjs`;
+  l'auto-continue silenzioso ora e per sessione; `EMBERCODE_APP_ROOT` viene
+  passato alla TUI e il preset AI accetta anche `EMBERCODE_ROOT`.
+- **Bozze**: bozze con soli allegati, agenti, skill o testo incollato vengono
+  salvate, ripristinate e non piu cancellate alla chiusura.
+- **Pairing e controllo**: `pair` adotta solo una registrazione nuova e un
+  processo del servizio, non un PID riciclato; il socket di controllo rifiuta
+  richieste oltre 64 KiB.
+- **Rete**: un cambio gateway Riseup fallito ripristina il tunnel precedente;
+  WARP/VPN Gate/Tor restano invariati.
+- **Doctor e strumenti**: `doctor` riscarica un wgcf corrotto e controlla tor;
+  `toolEditFile` rifiuta file oltre 2 MiB.
+- **Docs**: README e CHANGELOG aggiornati alla 0.5.34.
+
 ## 0.5.28 - 2026-12-24
 
 - **nft opzionale**: rimosso `nft` dai binari obbligatori del root helper;

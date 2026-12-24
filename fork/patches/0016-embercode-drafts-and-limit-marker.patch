@@ -1,6 +1,5 @@
-diff -ruN a/packages/tui/src/component/prompt/draft-stash.ts b/packages/tui/src/component/prompt/draft-stash.ts
---- a/packages/tui/src/component/prompt/draft-stash.ts	2026-12-24 21:45:06.263281518 +0000
-+++ b/packages/tui/src/component/prompt/draft-stash.ts	2026-12-24 21:46:31.540087149 +0000
+--- a/packages/tui/src/component/prompt/draft-stash.ts
++++ b/packages/tui/src/component/prompt/draft-stash.ts
 @@ -1,3 +1,6 @@
 +import fs from "node:fs"
 +import os from "node:os"
@@ -113,9 +112,8 @@ diff -ruN a/packages/tui/src/component/prompt/draft-stash.ts b/packages/tui/src/
  }
  
  // Prompts an undo or revert appended, oldest first, so redo can take them back while keeping
-diff -ruN a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/component/prompt/index.tsx
---- a/packages/tui/src/component/prompt/index.tsx	2026-12-24 21:45:06.349799780 +0000
-+++ b/packages/tui/src/component/prompt/index.tsx	2026-12-24 21:46:58.590651228 +0000
+--- a/packages/tui/src/component/prompt/index.tsx
++++ b/packages/tui/src/component/prompt/index.tsx
 @@ -42,6 +42,7 @@
  } from "../../prompt/history"
  import {
@@ -132,13 +130,46 @@ diff -ruN a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/compo
      history.reset()
      input.extmarks.clear()
      setStore("interrupt", 0)
-@@ -843,13 +845,41 @@
+@@ -829,27 +831,69 @@
+   // observe the *next* route during onCleanup and stash under the wrong tab.
+   const stashSessionID = props.sessionID
+ 
++  const promptHasContent = (
++    p: { text?: string; files?: unknown[]; agents?: unknown[]; skills?: unknown[]; pasted?: unknown[] } | undefined,
++  ) =>
++    Boolean(
++      p &&
++        (p.text?.trim() ||
++          (p.files?.length ?? 0) > 0 ||
++          (p.agents?.length ?? 0) > 0 ||
++          (p.skills?.length ?? 0) > 0 ||
++          (p.pasted?.length ?? 0) > 0),
++    )
++
+   onMount(() => {
+     onCleanup(registerComposer(stashSessionID, ref))
+     const saved = takeDraft(stashSessionID)
+-    if (store.prompt.text) return
+-    if (saved && saved.prompt.text) {
+-      input.setText(saved.prompt.text)
++    if (promptHasContent(store.prompt)) return
++    if (saved && promptHasContent(saved.prompt)) {
++      if (saved.prompt.text) {
++        input.setText(saved.prompt.text)
++        input.cursorOffset = Math.min(saved.cursor, measure(saved.prompt.text))
++      }
+       setStore("prompt", saved.prompt)
+       restoreExtmarksFromPrompt(saved.prompt)
+-      input.cursorOffset = Math.min(saved.cursor, measure(saved.prompt.text))
+     }
+   })
  
    onCleanup(() => {
      disposed = true
+-    if (store.prompt.text) {
 +    if (draftSaveTimer) clearTimeout(draftSaveTimer)
 +    draftSaveTimer = undefined
-     if (store.prompt.text) {
++    if (promptHasContent(store.prompt)) {
        saveDraft(stashSessionID, { prompt: unwrap(store.prompt), cursor: input.cursorOffset })
 +    } else {
 +      // EmberCode: an empty composer must not leave an old draft on disk.
@@ -154,7 +185,7 @@ diff -ruN a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/compo
 +  const flushDraft = () => {
 +    draftSaveTimer = undefined
 +    if (disposed) return
-+    if (store.prompt.text || (store.prompt.files?.length ?? 0) > 0 || (store.prompt.pasted?.length ?? 0) > 0) {
++    if (promptHasContent(store.prompt)) {
 +      saveDraft(stashSessionID, { prompt: { ...unwrap(store.prompt) }, cursor: input && !input.isDestroyed ? input.cursorOffset : Infinity })
 +    } else {
 +      saveDraft(stashSessionID, { prompt: emptyPrompt(), cursor: 0 })
@@ -174,9 +205,8 @@ diff -ruN a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/compo
    createEffect(() => {
      if (!input || input.isDestroyed) return
      if (props.visible === false || disabled() || dialog.stack.length > 0 || media.viewer() !== undefined) {
-diff -ruN a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes/session/index.tsx
---- a/packages/tui/src/routes/session/index.tsx	2026-12-24 21:45:06.365963865 +0000
-+++ b/packages/tui/src/routes/session/index.tsx	2026-12-24 21:46:58.602930790 +0000
+--- a/packages/tui/src/routes/session/index.tsx
++++ b/packages/tui/src/routes/session/index.tsx
 @@ -13,9 +13,16 @@
    type Accessor,
  } from "solid-js"
@@ -194,7 +224,7 @@ diff -ruN a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes/
  import { createStore, reconcile } from "solid-js/store"
  import { useData } from "../../context/data"
  import { SplitBorder } from "../../ui/border"
-@@ -443,6 +450,35 @@
+@@ -443,6 +450,48 @@
    let seeded = false
    let sent = false
    let restored = false
@@ -207,7 +237,20 @@ diff -ruN a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes/
 +    autoContinueDraft = undefined
 +    suspendDraft(route.sessionID, false)
 +    if (!saved || sessionDisposed) return
-+    if (cur.current.text.trim() && cur.current.text.trim() !== "continue") return
++    const current = cur.current as {
++      text: string
++      files?: unknown[]
++      agents?: unknown[]
++      skills?: unknown[]
++      pasted?: unknown[]
++    }
++    const currentHasExtras =
++      (current.files?.length ?? 0) > 0 ||
++      (current.agents?.length ?? 0) > 0 ||
++      (current.skills?.length ?? 0) > 0 ||
++      (current.pasted?.length ?? 0) > 0
++    if (currentHasExtras) return
++    if (current.text.trim() && current.text.trim() !== "continue") return
 +    cur.set(saved.prompt)
 +    saveDraft(route.sessionID, saved)
 +  }
@@ -230,7 +273,7 @@ diff -ruN a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes/
    let scroll: ScrollBoxRenderable
    createEffect(() => {
      if (restored || !synced() || !rowsSynced() || !scroll || scroll.isDestroyed) return
-@@ -467,6 +503,15 @@
+@@ -467,6 +516,24 @@
      promptRef.set(r)
      if (seeded || !route.prompt || !r) return
      seeded = true
@@ -238,7 +281,16 @@ diff -ruN a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes/
 +    // writing. Keep that draft aside and put it back after the send.
 +    if (route.prompt.text.trim() === "continue") {
 +      const saved = readDiskDraft(route.sessionID)
-+      if (saved && saved.prompt.text.trim()) {
++      const savedPrompt = saved?.prompt
++      if (
++        saved &&
++        savedPrompt &&
++        (savedPrompt.text.trim() ||
++          (savedPrompt.files?.length ?? 0) > 0 ||
++          (savedPrompt.agents?.length ?? 0) > 0 ||
++          (savedPrompt.skills?.length ?? 0) > 0 ||
++          (savedPrompt.pasted?.length ?? 0) > 0)
++      ) {
 +        autoContinueDraft = saved
 +        suspendDraft(route.sessionID, true)
 +      }
@@ -246,7 +298,7 @@ diff -ruN a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes/
      r.set(route.prompt)
    }
  
-@@ -748,6 +793,7 @@
+@@ -748,6 +815,7 @@
        const cur = prompt()
        if (sent || !cur || cur.current.text !== text || autoTries >= 20) {
          stopAutoRetry()
@@ -254,7 +306,7 @@ diff -ruN a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes/
          return
        }
        if (!synced() || !local.model.ready || !local.model.catalogReady) return
-@@ -757,12 +803,16 @@
+@@ -757,12 +825,16 @@
          if (!ok) return
          sent = true
          stopAutoRetry()

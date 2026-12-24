@@ -1,16 +1,20 @@
---- a/packages/tui/src/routes/session/index.tsx	2026-12-24 21:51:07.866855206 +0000
-+++ b/packages/tui/src/routes/session/index.tsx	2026-12-24 22:33:33.058999275 +0000
-@@ -789,6 +789,9 @@
+--- a/packages/tui/src/routes/session/index.tsx
++++ b/packages/tui/src/routes/session/index.tsx
+@@ -811,6 +811,13 @@
      if (!current || !synced()) return
      if (!args.prompt || route.prompt?.text !== args.prompt || current.current.text !== args.prompt) return
      const text = args.prompt
 +    // EmberCode: an automatic "continue" (passed with --prompt) must not play
 +    // the finish sound or notify when that turn completes.
-+    if (text === "continue") process.env.EMBERCODE_AUTO_CONTINUE = "1"
++    if (text === "continue") {
++      const pending = (process.env.EMBERCODE_AUTO_CONTINUE_SESSIONS || "").split(",").filter(Boolean)
++      if (!pending.includes(route.sessionID)) pending.push(route.sessionID)
++      process.env.EMBERCODE_AUTO_CONTINUE_SESSIONS = pending.join(",")
++    }
      const attempt = () => {
        const cur = prompt()
        if (sent || !cur || cur.current.text !== text || autoTries >= 20) {
-@@ -853,17 +856,12 @@
+@@ -875,17 +882,12 @@
          if (!item || item.type === "shell" || item.type === "idle") break
          if (item.type === "user" && !data.session.input.has(route.sessionID, item.id)) recalled = item
        }
@@ -32,16 +36,19 @@
        if (type !== "provider.free-limit" || dialog.stack.length > 0) return
        if (goUpsell.dontShow || goUpsellMemory.dontShow) return
        const now = Date.now()
---- a/packages/tui/src/embercode-notify.ts	2026-12-24 21:45:06.425934033 +0000
-+++ b/packages/tui/src/embercode-notify.ts	2026-12-24 22:32:28.393470452 +0000
-@@ -271,6 +271,12 @@
+--- a/packages/tui/src/embercode-notify.ts
++++ b/packages/tui/src/embercode-notify.ts
+@@ -271,6 +271,15 @@
  
    if (!cfg.enabled) return { ...empty, skip: "disabled" }
    if (isNotifyMuted()) return { ...empty, skip: "muted" }
 +  // EmberCode: the automatic "continue" after a limit reset must stay silent
-+  // when that turn finishes; only the first complete event is consumed.
-+  if (event === "complete" && process.env.EMBERCODE_AUTO_CONTINUE === "1") {
-+    delete process.env.EMBERCODE_AUTO_CONTINUE
++  // only when that very session finishes; other sessions keep their alerts.
++  const autoContinueSessions = (process.env.EMBERCODE_AUTO_CONTINUE_SESSIONS || "").split(",").filter(Boolean)
++  if (event === "complete" && options.sessionID && autoContinueSessions.includes(options.sessionID)) {
++    const remaining = autoContinueSessions.filter((id) => id !== options.sessionID)
++    if (remaining.length > 0) process.env.EMBERCODE_AUTO_CONTINUE_SESSIONS = remaining.join(",")
++    else delete process.env.EMBERCODE_AUTO_CONTINUE_SESSIONS
 +    return { ...empty, skip: "auto_continue" }
 +  }
    if (cfg.suppressWhenFocused && options.focus === "focused") return { ...empty, skip: "focused" }
