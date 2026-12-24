@@ -1,0 +1,274 @@
+diff -ruN a/packages/tui/src/component/prompt/draft-stash.ts b/packages/tui/src/component/prompt/draft-stash.ts
+--- a/packages/tui/src/component/prompt/draft-stash.ts	2026-12-24 21:45:06.263281518 +0000
++++ b/packages/tui/src/component/prompt/draft-stash.ts	2026-12-24 21:46:31.540087149 +0000
+@@ -1,3 +1,6 @@
++import fs from "node:fs"
++import os from "node:os"
++import path from "node:path"
+ import type { WidthMethod } from "@opentui/core"
+ import { appendPrompt, removePrompt, type PromptInfo } from "../../prompt/history"
+ import type { PromptRef } from "./index"
+@@ -9,14 +12,103 @@
+ 
+ const byTab = new Map<string | undefined, DraftEntry>()
+ 
++// EmberCode: the stash only lives in memory, so a draft was lost whenever the
++// TUI restarted (the automatic reopen after a free-limit reset, or a closed and
++// reopened window). Every stash write is mirrored to one file per session.
++const suspended = new Set<string | undefined>()
++
++function draftDir() {
++  const configured = process.env.EMBERCODE_DRAFT_DIR
++  if (configured) return configured
++  const state = process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state")
++  return path.join(state, "opencode", "embercode-drafts")
++}
++
++function draftFile(sessionID: string | undefined) {
++  return path.join(draftDir(), `${encodeURIComponent(sessionID ?? "home")}.json`)
++}
++
++function draftEmpty(prompt: PromptInfo | undefined) {
++  if (!prompt) return true
++  return (
++    !prompt.text?.trim() &&
++    !(prompt.files?.length) &&
++    !(prompt.agents?.length) &&
++    !(prompt.skills?.length) &&
++    !(prompt.pasted?.length)
++  )
++}
++
++function diskPrompt(prompt: PromptInfo): PromptInfo {
++  // Inline data: attachments can be megabytes; the text and the rest stay.
++  const files = (prompt.files ?? []).filter((file) => !String(file.uri ?? "").startsWith("data:"))
++  return { ...prompt, files }
++}
++
++/** Stops or resumes writing a session draft to disk (used while auto-continue owns the composer). */
++export function suspendDraft(sessionID: string | undefined, on: boolean) {
++  if (on) suspended.add(sessionID)
++  else suspended.delete(sessionID)
++}
++
++export function writeDiskDraft(sessionID: string | undefined, entry: DraftEntry | undefined) {
++  try {
++    const file = draftFile(sessionID)
++    if (!entry || draftEmpty(entry.prompt)) {
++      fs.rmSync(file, { force: true })
++      return
++    }
++    fs.mkdirSync(draftDir(), { recursive: true, mode: 0o700 })
++    const tmp = `${file}.${process.pid}.tmp`
++    fs.writeFileSync(tmp, JSON.stringify({ prompt: diskPrompt(entry.prompt), cursor: entry.cursor ?? Infinity }), {
++      mode: 0o600,
++    })
++    fs.renameSync(tmp, file)
++  } catch {
++    // a draft that cannot be saved must never break typing
++  }
++}
++
++export function readDiskDraft(sessionID: string | undefined) {
++  try {
++    const raw = fs.readFileSync(draftFile(sessionID), "utf8")
++    const data = JSON.parse(raw)
++    const prompt = data?.prompt
++    if (!prompt || typeof prompt.text !== "string") return undefined
++    if (!Array.isArray(prompt.files)) prompt.files = []
++    if (!Array.isArray(prompt.agents)) prompt.agents = []
++    if (!Array.isArray(prompt.skills)) prompt.skills = []
++    if (!Array.isArray(prompt.pasted)) prompt.pasted = []
++    return { prompt, cursor: typeof data.cursor === "number" ? data.cursor : Infinity } as DraftEntry
++  } catch {
++    return undefined
++  }
++}
++
++export function removeDiskDraft(sessionID: string | undefined) {
++  try {
++    fs.rmSync(draftFile(sessionID), { force: true })
++  } catch {
++    // already gone
++  }
++}
++
++/** Drops a draft from memory and disk (submitted or cleared by the user). */
++export function dropDraft(sessionID: string | undefined) {
++  byTab.delete(sessionID)
++  removeDiskDraft(sessionID)
++}
++
+ export function takeDraft(sessionID: string | undefined) {
+   const entry = byTab.get(sessionID)
+   byTab.delete(sessionID)
+-  return entry
++  if (entry) return entry
++  return readDiskDraft(sessionID)
+ }
+ 
+ export function saveDraft(sessionID: string | undefined, entry: DraftEntry) {
+   byTab.set(sessionID, entry)
++  if (!suspended.has(sessionID)) writeDiskDraft(sessionID, entry)
+ }
+ 
+ // Prompts an undo or revert appended, oldest first, so redo can take them back while keeping
+diff -ruN a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/component/prompt/index.tsx
+--- a/packages/tui/src/component/prompt/index.tsx	2026-12-24 21:45:06.349799780 +0000
++++ b/packages/tui/src/component/prompt/index.tsx	2026-12-24 21:46:58.590651228 +0000
+@@ -42,6 +42,7 @@
+ } from "../../prompt/history"
+ import {
+   appendToSessionPrompt,
++  dropDraft,
+   forgetRestoredSessionPrompt,
+   registerComposer,
+   saveDraft,
+@@ -816,6 +817,7 @@
+ 
+   function resetComposer() {
+     forgetRestoredSessionPrompt(stashSessionID)
++    dropDraft(stashSessionID)
+     history.reset()
+     input.extmarks.clear()
+     setStore("interrupt", 0)
+@@ -843,13 +845,41 @@
+ 
+   onCleanup(() => {
+     disposed = true
++    if (draftSaveTimer) clearTimeout(draftSaveTimer)
++    draftSaveTimer = undefined
+     if (store.prompt.text) {
+       saveDraft(stashSessionID, { prompt: unwrap(store.prompt), cursor: input.cursorOffset })
++    } else {
++      // EmberCode: an empty composer must not leave an old draft on disk.
++      saveDraft(stashSessionID, { prompt: emptyPrompt(), cursor: 0 })
+     }
+     setInputTarget(undefined)
+     props.ref?.(undefined)
+   })
+ 
++  // EmberCode: mirror the draft to disk shortly after every change, so it is
++  // still there if the TUI is killed for a limit reset or reopened later.
++  let draftSaveTimer: ReturnType<typeof setTimeout> | undefined
++  const flushDraft = () => {
++    draftSaveTimer = undefined
++    if (disposed) return
++    if (store.prompt.text || (store.prompt.files?.length ?? 0) > 0 || (store.prompt.pasted?.length ?? 0) > 0) {
++      saveDraft(stashSessionID, { prompt: { ...unwrap(store.prompt) }, cursor: input && !input.isDestroyed ? input.cursorOffset : Infinity })
++    } else {
++      saveDraft(stashSessionID, { prompt: emptyPrompt(), cursor: 0 })
++    }
++  }
++  createEffect(() => {
++    const text = store.prompt.text
++    const files = store.prompt.files?.length ?? 0
++    const pasted = store.prompt.pasted?.length ?? 0
++    const agents = store.prompt.agents?.length ?? 0
++    const skills = store.prompt.skills?.length ?? 0
++    if (disposed) return
++    if (draftSaveTimer) clearTimeout(draftSaveTimer)
++    draftSaveTimer = setTimeout(flushDraft, 150)
++  })
++
+   createEffect(() => {
+     if (!input || input.isDestroyed) return
+     if (props.visible === false || disabled() || dialog.stack.length > 0 || media.viewer() !== undefined) {
+diff -ruN a/packages/tui/src/routes/session/index.tsx b/packages/tui/src/routes/session/index.tsx
+--- a/packages/tui/src/routes/session/index.tsx	2026-12-24 21:45:06.365963865 +0000
++++ b/packages/tui/src/routes/session/index.tsx	2026-12-24 21:46:58.602930790 +0000
+@@ -13,9 +13,16 @@
+   type Accessor,
+ } from "solid-js"
+ import path from "node:path"
++import fs from "node:fs"
+ import { EOL, tmpdir } from "node:os"
+ import { mkdir, writeFile } from "node:fs/promises"
+ import { useRoute, useRouteData } from "../../context/route"
++import {
++  readDiskDraft,
++  saveDraft,
++  suspendDraft,
++  type DraftEntry,
++} from "../../component/prompt/draft-stash"
+ import { createStore, reconcile } from "solid-js/store"
+ import { useData } from "../../context/data"
+ import { SplitBorder } from "../../ui/border"
+@@ -443,6 +450,35 @@
+   let seeded = false
+   let sent = false
+   let restored = false
++  // EmberCode: the draft the user was writing when EmberCode reopened this
++  // session with an automatic "continue". It goes back in the composer once
++  // the "continue" has been sent.
++  let autoContinueDraft: DraftEntry | undefined
++  const restoreAutoContinueDraft = (cur: PromptRef) => {
++    const saved = autoContinueDraft
++    autoContinueDraft = undefined
++    suspendDraft(route.sessionID, false)
++    if (!saved || sessionDisposed) return
++    if (cur.current.text.trim() && cur.current.text.trim() !== "continue") return
++    cur.set(saved.prompt)
++    saveDraft(route.sessionID, saved)
++  }
++  // EmberCode: tell the wrapper which session hit the free limit, so the
++  // automatic "continue" reopens that very session and never another one.
++  onCleanup(
++    data.on("session.step.failed", (event) => {
++      const type = event.data.error.type
++      if (type !== "provider.free-limit" && type !== "provider.go-limit" && type !== "provider.go-access") return
++      const marker = process.env.EMBERCODE_LIMIT_MARKER
++      if (!marker) return
++      try {
++        fs.mkdirSync(path.dirname(marker), { recursive: true })
++        fs.writeFileSync(marker, JSON.stringify({ sessionID: event.data.sessionID, at: Date.now(), pid: process.pid }))
++      } catch {
++        // the wrapper can still fall back to the last session
++      }
++    }),
++  )
+   let scroll: ScrollBoxRenderable
+   createEffect(() => {
+     if (restored || !synced() || !rowsSynced() || !scroll || scroll.isDestroyed) return
+@@ -467,6 +503,15 @@
+     promptRef.set(r)
+     if (seeded || !route.prompt || !r) return
+     seeded = true
++    // EmberCode: an automatic "continue" must not wipe the prompt the user was
++    // writing. Keep that draft aside and put it back after the send.
++    if (route.prompt.text.trim() === "continue") {
++      const saved = readDiskDraft(route.sessionID)
++      if (saved && saved.prompt.text.trim()) {
++        autoContinueDraft = saved
++        suspendDraft(route.sessionID, true)
++      }
++    }
+     r.set(route.prompt)
+   }
+ 
+@@ -748,6 +793,7 @@
+       const cur = prompt()
+       if (sent || !cur || cur.current.text !== text || autoTries >= 20) {
+         stopAutoRetry()
++        if (!sent && autoTries >= 20 && cur && cur.current.text === text) restoreAutoContinueDraft(cur)
+         return
+       }
+       if (!synced() || !local.model.ready || !local.model.catalogReady) return
+@@ -757,12 +803,16 @@
+         if (!ok) return
+         sent = true
+         stopAutoRetry()
++        restoreAutoContinueDraft(cur)
+       })
+     }
+     attempt()
+     autoRetry = setInterval(attempt, 1000)
+   })
+-  onCleanup(stopAutoRetry)
++  onCleanup(() => {
++    stopAutoRetry()
++    if (autoContinueDraft) suspendDraft(route.sessionID, false)
++  })
+   const dialog = useDialog()
+   const storage = useStorage()
+   const [goUpsell, updateGoUpsell] = storage.store<{ lastSeenAt?: number; dontShow?: boolean }>("go-upsell", {

@@ -98,6 +98,12 @@ if [ -f "$UPDATE_NOTICE_PATCH" ] && ! grep -q "Nuova versione di EmberCode v" "$
   (cd "$SRC" && patch -p1 --forward < "$UPDATE_NOTICE_PATCH")
 fi
 
+DRAFTS_PATCH="$DIR/fork/patches/0016-embercode-drafts-and-limit-marker.patch"
+if [ -f "$DRAFTS_PATCH" ] && ! grep -q "EMBERCODE_LIMIT_MARKER" "$SRC/packages/tui/src/routes/session/index.tsx"; then
+  echo "-> applico la patch EmberCode draft su disco e marker limite..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$DRAFTS_PATCH")
+fi
+
 ARCH="$(uname -m)"
 case "$ARCH" in
   x86_64) BUN_ARCH="x64" ;;
