@@ -1,0 +1,12 @@
+diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
+--- a/packages/tui/src/routes/home.tsx
++++ b/packages/tui/src/routes/home.tsx
+@@ -121,7 +121,7 @@ export function Home(props: {
+           <Logo />
+         </box>
+         <box height={1} flexShrink={0} />
+-        <UpdateNotification width={logoWidth()} />
++        <UpdateNotification width={Math.max(logoWidth(), Math.min(56, dimensions().width - 2))} />
+         <box width="100%" maxWidth={75} zIndex={1000} paddingTop={1} flexShrink={0} position="relative">
+           <Prompt ref={bind} placeholders={placeholder} disabled={forms().length > 0} />
+         </box>

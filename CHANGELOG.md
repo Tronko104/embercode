@@ -1,3 +1,24 @@
+## 0.5.25 - 2026-12-24
+
+- Fix `/update` and the home-menu update notice: `releaseReady()` used
+  `Effect.catchAll`, which does not exist in Effect 4.1.0, so the updater threw
+  `k3.catchAll is not a function` and the update check never completed. It now
+  uses `Effect.orElseSucceed(() => false)` (same Effect API as the rest of the
+  fork). The startup check can run again and shows the
+  `/update per installare EmberCode vX` banner in the main menu as soon as a
+  newer release is really downloadable; `/update` only downloads and installs
+  EmberCode packages.
+- Main-menu update banner width: the banner is no longer limited to the
+  compact 22-column logo width. It stays on one line on normal terminals and
+  shrinks cleanly on narrow ones; the standalone TUI renderer centres the
+  banner and truncates it on very narrow widths instead of overflowing.
+- Main-menu logo: the EmberCode bracket mark stays as in 0.5.24, with the
+  `embercode` wordmark as one compact bold row beside it (six-row mark, 12
+  columns; 9-column wordmark; 22 columns total) so it no longer fills the
+  terminal or covers the prompt. Narrow terminals still stack the mark above
+  the wordmark below 26 columns and show plain bold `embercode` below 22
+  columns or on short terminals.
+
 ## 0.5.24 - 2026-12-24
 
 - `embercode pair` and `embercode pair --remote` (plus the fork options `--yes`

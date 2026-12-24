@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { THEMES, THEME_NAMES, DEFAULT_THEME, getTheme, paint } from "../lib/themes.mjs"
 import { Tui, COMMANDS } from "../lib/tui.mjs"
 import { DEFAULT_CONFIG } from "../lib/config.mjs"
-import { stripAnsi } from "../lib/markdown.mjs"
+import { stripAnsi, visibleLength } from "../lib/markdown.mjs"
 
 function withScreen(fn, { cols = 120, rows = 32 } = {}) {
   const writes = []
@@ -239,4 +239,76 @@ test("/hop without an active guard reports a discreet notice", () => {
     assert.match(frame, /rotation is not available/)
     assert.match(frame, /Ask anything…/)
   })
+})
+
+test("the home logo stays compact with margins and does not overlap the prompt", () => {
+  withScreen(
+    (tui, lastFrame) => {
+      tui.render()
+      const lines = stripAnsi(lastFrame()).split("\n")
+      const promptIndex = lines.findIndex((line) => line.includes("Ask anything"))
+      assert.ok(promptIndex > 0)
+      const logoLines = lines.slice(0, promptIndex).filter((line) => /[█▗▖▘▝]/.test(line) || /embercode/.test(line))
+      assert.ok(logoLines.length >= 6, "logo rows")
+      const trimmed = logoLines.map((line) => line.trim())
+      assert.ok(Math.max(...trimmed.map(visibleLength)) <= 22, "logo must stay 22 columns wide")
+      const wordRows = logoLines.filter((line) => line.includes("embercode"))
+      assert.equal(wordRows.length, 1, "wordmark must be one compact row")
+      assert.equal(trimmed.filter((line) => line.includes("embercode"))[0], "██        ██ embercode")
+      const first = logoLines[0]
+      assert.ok(first.indexOf("▗█▖") >= 40, "logo must be centered with wide margins")
+      assert.ok(promptIndex > logoLines.length + 1, "logo and prompt must be separated")
+    },
+    { cols: 120, rows: 32 }
+  )
+})
+
+test("narrow terminals stack the bracket mark above the wordmark or use plain text", () => {
+  withScreen((tui) => {
+    const stacked = tui.buildLogo(24, 28).map(stripAnsi)
+    assert.equal(stacked.length, 7)
+    assert.ok(stacked.some((line) => line.includes("▗█▖")))
+    assert.ok(stacked.some((line) => line.trim() === "embercode"))
+    assert.ok(Math.max(...stacked.map(visibleLength)) <= 24)
+
+    const narrow = tui.buildLogo(18, 28).map(stripAnsi)
+    assert.equal(narrow.length, 1)
+    assert.match(narrow[0], /embercode/)
+    assert.doesNotMatch(narrow[0], /▗█▖/)
+
+    const short = tui.buildLogo(24, 18).map(stripAnsi)
+    assert.equal(short.length, 1)
+    assert.match(short[0], /embercode/)
+    assert.doesNotMatch(short[0], /▗█▖/, "short terminals use plain text")
+
+    assert.deepEqual(tui.buildLogo(24, 14), [])
+  })
+})
+
+test("the update notice is centered, fits the terminal and truncates when very narrow", () => {
+  withScreen(
+    (tui, lastFrame) => {
+      tui.updateAvailable = "0.5.26"
+      tui.render()
+      const lines = stripAnsi(lastFrame()).split("\n")
+      const notice = lines.find((line) => line.includes("/update per installare EmberCode v0.5.26"))
+      assert.ok(notice, "update notice must appear in the main menu")
+      assert.equal(notice.indexOf("/update"), Math.floor((48 - 40) / 2))
+      assert.match(lines.find((l) => l.includes("Ask anything")), /Ask anything/)
+    },
+    { cols: 48, rows: 28 }
+  )
+
+  withScreen(
+    (tui, lastFrame) => {
+      tui.updateAvailable = "0.5.26"
+      tui.render()
+      const lines = stripAnsi(lastFrame()).split("\n")
+      const notice = lines.find((line) => line.includes("/update"))
+      assert.ok(notice, "update notice must appear on a very narrow terminal")
+      assert.ok(notice.includes("…"))
+      assert.ok(visibleLength(notice.trimEnd()) <= 40)
+    },
+    { cols: 40, rows: 28 }
+  )
 })

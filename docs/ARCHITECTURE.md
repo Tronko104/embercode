@@ -84,7 +84,12 @@ is the only delta on upstream:
 - `/update`: the CLI updater checks
   `https://raw.githubusercontent.com/Tronko104/embercode/main/VERSION`
   once at startup and only when the remote version is newer shows
-  `/update per installare EmberCode vX` in the home screen. Applying `/update`
+  `/update per installare EmberCode vX` in the home screen when the release
+  binary, its `.sha256` and the tag archive are all downloadable (the check uses
+  `Effect.orElseSucceed`, which exists in Effect 4.1.0; the old `catchAll`
+  call made `/update` fail with `k3.catchAll is not a function`). The banner
+  gets its own width up to 56 columns (`0013-update-banner-width.patch`) instead
+  of the compact 22-column logo width, so it stays on one line. Applying `/update`
   downloads `main.tar.gz` from `Tronko104/embercode`, extracts it in a temp
   folder, runs `scripts/install.sh`, and runs
   `sudo .../install-root-helper.sh` only when a helper `FILES` entry differs

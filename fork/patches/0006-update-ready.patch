@@ -27,7 +27,7 @@ diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/up
 +      return true
 +    },
 +    catch: () => false,
-+  }).pipe(Effect.catchAll(() => Effect.succeed(false)))
++  }).pipe(Effect.orElseSucceed(() => false))
 +}
 +
  export function decodePolicy(text: string): Policy | undefined {

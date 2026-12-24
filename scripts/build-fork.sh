@@ -87,6 +87,11 @@ if [ -f "$LOGO_PATCH" ] && ! grep -q "▗█▖" "$SRC/packages/tui/src/logo.ts"
   echo "-> applico la patch EmberCode logo a parentesi..." >&2
   (cd "$SRC" && patch -p1 --forward < "$LOGO_PATCH")
 fi
+BANNER_PATCH="$DIR/fork/patches/0013-update-banner-width.patch"
+if [ -f "$BANNER_PATCH" ] && ! grep -q "Math.min(56, dimensions().width - 2)" "$SRC/packages/tui/src/routes/home.tsx"; then
+  echo "-> applico la patch EmberCode larghezza avviso update..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$BANNER_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in
