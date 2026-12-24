@@ -77,6 +77,11 @@ if [ -f "$LOOPBACK_PATCH" ] && ! grep -q "EmberCode: let the host browser reach 
   echo "-> applico la patch EmberCode OAuth loopback host forward..." >&2
   (cd "$SRC" && patch -p1 --forward < "$LOOPBACK_PATCH")
 fi
+POLISH_PATCH="$DIR/fork/patches/0011-embercode-polish.patch"
+if [ -f "$POLISH_PATCH" ] && ! grep -q "function desktopNotification" "$SRC/packages/tui/src/attention.ts"; then
+  echo "-> applico la patch EmberCode rifiniture (logo, notifiche KDE, volume, update, ctrl+c)..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$POLISH_PATCH")
+fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in

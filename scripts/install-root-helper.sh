@@ -9,7 +9,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="${EMBERCODE_HELPER_DIR:-/usr/local/libexec/embercode}"
-FILES="root-helper.mjs root-net.mjs root-control.mjs oauth-forward.mjs oauth-relay.mjs guard-sec.mjs warp.mjs vpngate.mjs riseup.mjs burned-cache.mjs egress-check.mjs wgcf.mjs"
+FILES="root-helper.mjs root-net.mjs root-control.mjs oauth-forward.mjs oauth-relay.mjs guard-sec.mjs warp.mjs vpngate.mjs riseup.mjs burned-cache.mjs last-egress.mjs egress-check.mjs wgcf.mjs"
 
 mkdir -p "$DEST"
 chown root:root "$DEST"

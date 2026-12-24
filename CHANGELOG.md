@@ -1,3 +1,24 @@
+## 0.5.23 - 2026-12-24
+
+- Wordmark: `embercode` is now shorter and wider (6 rows, square pixels) so it
+  no longer looks tall and squashed.
+- Finish sound volume raised to 1.0; the KDE notification now appears when the
+  agent finishes a turn (`notify-send`), with the terminal escape as fallback.
+- A short KDE notification appears once when the TUI finally opens after the
+  tunnel setup.
+- The `/update per installare EmberCode ...` notice is shown in the main menu
+  whenever a newer release is actually downloadable, even if an earlier notice
+  was dismissed.
+- Last exit reuse: if a session ends before its IP hits the free limit and the
+  daily UTC reset has not happened yet, the next launch tries that same exit
+  first (VPN Gate server, Riseup gateway, Tor exit or WARP); only the exit that
+  answered the limit is remembered as burned.
+- Startup keeps the current exit marked as burned when the limit is reached and
+  then searches again; VPN Gate startup tries more batches, WARP never accepts a
+  burned address, and `last-egress.json` stores server metadata.
+- `ctrl+c` (and `ctrl+d`) exit the TUI when the prompt is empty; the root helper
+  install includes `last-egress.mjs`.
+
 ## 0.5.22 - 2026-12-24
 
 - OAuth logins with a loopback callback (Composio and any other MCP/OAuth

@@ -269,3 +269,45 @@ test("the control server reports OAuth forwarding as unavailable without the for
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("auto rotation marks the exhausted current IP as burned and returns server metadata", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-ctl-burn-"))
+  const socketPath = path.join(dir, "guard.sock")
+  const burned = []
+  const state = { ip: "198.51.100.30", via: "VPN Gate", server: { ip: "203.0.113.30", countryCode: "IT" } }
+  const control = await createControlServer({
+    socketPath,
+    token: "t",
+    uid: me,
+    gid: myGid,
+    user: "tester",
+    userHome: dir,
+    home: dir,
+    root: dir,
+    term: "xterm",
+    lang: "C.UTF-8",
+    xdg: "",
+    baselineHostIps: [],
+    state,
+    gateAvailable: true,
+    socketOwnerUid: me,
+    markBurned: (...values) => burned.push(...values.filter(Boolean)),
+    freshGateTunnel: async () => ({
+      ip: "198.51.100.31",
+      server: { ip: "203.0.113.31", countryCode: "DE", country: "Germany" },
+      probe: { ok: true }
+    }),
+    checkTunnel: async () => "198.51.100.31"
+  })
+  try {
+    const res = await request(socketPath, { cmd: "rotate", mode: "auto", burnCurrent: true, token: "t" })
+    assert.equal(res.ok, true)
+    assert.equal(res.ip, "198.51.100.31")
+    assert.equal(res.server.ip, "203.0.113.31")
+    assert.deepEqual(burned, ["198.51.100.30", "203.0.113.30"])
+    assert.equal(state.server.ip, "203.0.113.31")
+  } finally {
+    await new Promise((resolve) => control.server.close(resolve))
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

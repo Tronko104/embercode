@@ -1,0 +1,178 @@
+diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/updater.ts
+--- a/packages/cli/src/services/updater.ts
++++ b/packages/cli/src/services/updater.ts
+@@ -773,6 +773,10 @@
+         ? undefined
+         : { type: "installed" as const, version: current }
+     }
++    if (!(yield* releaseReady(version))) {
++      yield* Effect.logInfo("update check done", { action: "release-not-ready", version })
++      return undefined
++    }
+     return { type: "available" as const, version }
+   })
+ 
+diff --git a/packages/tui/src/attention.ts b/packages/tui/src/attention.ts
+--- a/packages/tui/src/attention.ts
++++ b/packages/tui/src/attention.ts
+@@ -10,6 +10,7 @@
+ import { Config } from "./config"
+ import { Schema } from "effect"
+ import stripAnsi from "strip-ansi"
++import { spawnSync } from "node:child_process"
+ import * as TuiAudio from "./audio"
+ import {
+   defaultSoundPath,
+@@ -34,6 +35,19 @@
+ 
+ const DEFAULT_TITLE = "EmberCode"
+ const TITLE_LIMIT = 80
++
++function desktopNotification(title: string, message: string) {
++  try {
++    const result = spawnSync(
++      "notify-send",
++      ["-a", "EmberCode", "-u", "normal", "-t", "6000", title, message],
++      { stdio: "ignore", timeout: 4000, env: process.env },
++    )
++    return result.status === 0
++  } catch {
++    return false
++  }
++}
+ const MESSAGE_LIMIT = 240
+ const BUILTIN_SOUNDS: Record<AttentionSoundName, string> = {
+   default: defaultSoundPath,
+@@ -140,11 +154,12 @@
+         const shouldNotify = notificationRequested && !notificationSkip
+         const notification = shouldNotify
+           ? (() => {
++              const title = normalizeText(request.title, DEFAULT_TITLE, TITLE_LIMIT)
++              // KDE (and any libnotify desktop) gets a real notification; the
++              // terminal escape sequence stays as fallback.
++              if (desktopNotification(title, message)) return true
+               try {
+-                return input.renderer.triggerNotification(
+-                  message,
+-                  normalizeText(request.title, DEFAULT_TITLE, TITLE_LIMIT),
+-                )
++                return input.renderer.triggerNotification(message, title)
+               } catch (error) {
+                 console.debug("failed to trigger attention notification", { error })
+                 return false
+diff --git a/packages/tui/src/config/index.tsx b/packages/tui/src/config/index.tsx
+--- a/packages/tui/src/config/index.tsx
++++ b/packages/tui/src/config/index.tsx
+@@ -312,9 +312,9 @@
+   return {
+     ...input,
+     attention: {
+-      notifications: input.attention?.notifications ?? false,
++      notifications: input.attention?.notifications ?? true,
+       sound: input.attention?.sound ?? true,
+-      volume: input.attention?.volume ?? 0.4,
++      volume: input.attention?.volume ?? 1.0,
+       sound_pack: input.attention?.sound_pack ?? "opencode.default",
+       sounds: input.attention?.sounds ?? {},
+     },
+diff --git a/packages/tui/src/config/keybind.ts b/packages/tui/src/config/keybind.ts
+--- a/packages/tui/src/config/keybind.ts
++++ b/packages/tui/src/config/keybind.ts
+@@ -45,7 +45,7 @@
+ export const Definitions = {
+   leader: keybind(LeaderDefault, "Leader key for keybind combinations"),
+ 
+-  "app.exit": keybind("none", "Exit the application"),
++  "app.exit": keybind("ctrl+c,ctrl+d,<leader>q", "Exit the application"),
+   "app.clear": keybind("ctrl+l", "Clear the screen in mini"),
+   "app.debug": keybind("none", "Toggle debug panel"),
+   "app.console": keybind("none", "Toggle console"),
+diff --git a/packages/tui/src/context/update-notification.tsx b/packages/tui/src/context/update-notification.tsx
+--- a/packages/tui/src/context/update-notification.tsx
++++ b/packages/tui/src/context/update-notification.tsx
+@@ -47,11 +47,8 @@
+       // Every way out of the TUI after a local install tells the user to start the new version.
+       if (notice.type === "installed" && !(notice.source === "server" && notice.remote))
+         epilogue.updatedVersion(notice.version)
+-      if (
+-        notifications.versions.includes(`${notice.source}:${notice.version}`) ||
+-        (notice.source === "client" && notifications.versions.includes(notice.version))
+-      )
+-        return
++      // Always show a ready update in the main menu, even if an earlier
++      // notification for the same version was dismissed.
+       setNotification((current) => {
+         if (notice.source === "server" && current?.source === "client") return current
+         return notice
+diff --git a/packages/tui/src/feature-plugins/system/notifications.ts b/packages/tui/src/feature-plugins/system/notifications.ts
+--- a/packages/tui/src/feature-plugins/system/notifications.ts
++++ b/packages/tui/src/feature-plugins/system/notifications.ts
+@@ -7,13 +7,14 @@
+   message: string,
+   sound: AttentionSoundName,
+   title?: string,
++  when: "blurred" | "always" = "blurred",
+ ) {
+   const session = sessionID ? context.data.session.get(sessionID) : undefined
+   const isSubagent = session?.parentID !== undefined
+   void context.attention.notify({
+     title: title ?? session?.title,
+     message,
+-    notification: isSubagent ? false : { when: "blurred" },
++    notification: isSubagent ? false : { when },
+     sound: { name: sound, when: "always" },
+   })
+ }
+@@ -51,7 +52,14 @@
+         return
+       }
+       const session = context.data.session.get(sessionID)
+-      notify(context, sessionID, "Session done", session?.parentID ? "subagent_done" : "done")
++      notify(
++        context,
++        sessionID,
++        "Session done",
++        session?.parentID ? "subagent_done" : "done",
++        undefined,
++        session?.parentID ? "blurred" : "always",
++      )
+     }
+ 
+     const dispose = [
+diff --git a/packages/tui/src/logo.ts b/packages/tui/src/logo.ts
+--- a/packages/tui/src/logo.ts
++++ b/packages/tui/src/logo.ts
+@@ -1,21 +1,19 @@
+ export const logo = {
+   left: [
+-    "           █             ",
+-    "████ █████ ████ ████ ████",
+-    "█  █ █ █ █ █  █ █  █ █  █",
+-    "████ █ █ █ █__█ ████ █   ",
+-    "█___ █_█_█ █__█ █___ █__ ",
+-    "████ █_█_█ ████ ████ █__ ",
+-    "                         ",
++    "                    ██                        ",
++    "████████ ██████████ ████████ ████████ ████████",
++    "██    ██ ██  ██  ██ ██    ██ ██    ██ ██    ██",
++    "████████ ██  ██  ██ ██____██ ████████ ██      ",
++    "██______ ██__██__██ ██____██ ██______ ██____  ",
++    "████████ ██__██__██ ████████ ████████ ██____  ",
+   ],
+   right: [
+-    "                   ",
+-    "████ ████ ████ ████",
+-    "█    █  █ █  █ █  █",
+-    "█___ █__█ █__█ ████",
+-    "█___ █__█ █__█ █___",
+-    "████ ████ ████ ████",
+-    "                   ",
++    "                                   ",
++    "████████ ████████ ████████ ████████",
++    "██       ██    ██ ██    ██ ██    ██",
++    "██______ ██____██ ██____██ ████████",
++    "██______ ██____██ ██____██ ██______",
++    "████████ ████████ ████████ ████████",
+   ],
+ }
+ 
