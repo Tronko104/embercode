@@ -109,18 +109,14 @@ is the only delta on upstream:
   unchanged. It never installs OpenCode.
 - Guard status in the home footer and in the prompt footer: `● WARP <ip>` (or `● VPN Gate <ip>`) when `EMBERCODE_IN_GUARD=1`, or `○ guard off` without the guard. `packages/tui/src/util/embercode-guard.ts` polls the JSON status file (`EMBERCODE_STATUS_FILE`, under `~/.embercode/logs/gateway-status.json`) every 250 ms, so `● rotating WARP...`, `● rotating VPN Gate...`, `● restoring WARP tunnel...`, a same-IP restart notice and the new exit IP appear live while a turn runs.
 - Branding: EmberCode window title, update dialog texts and the home
-  logo. `packages/tui/src/logo.ts` holds the EmberCode bracket mark (two
-  thick square brackets with rounded outer corner blocks, from `docs/logo.svg`)
-  converted to terminal block cells: left mark 12 columns / 6 rows
-  (`▗█▖`/`▝█▘` corner blocks, `██` spines) and right wordmark `embercode`
-  (9 columns, centred on row 3), 22 columns in total. Both use the theme text
-  colour (white on dark themes, black on light themes), so no image support is
-  needed in the terminal. The mini splash mark uses the same brackets in a
-  3-row form. `component/logo.tsx` computes the width, stacks the mark above
-  the wordmark below 26 columns (22 + 1 gap + 4 padding) with at least 22 rows,
-  and uses plain bold `embercode` below 22 columns. The epilogue wordmark in
+  wordmark. `packages/tui/src/logo.ts` holds the 0.5.23 block wordmark
+  `embercode`: left `ember` (grey, 46 columns) and right `code` (white,
+  35 columns), same square block style and shadow glyphs, 82 columns in total
+  with the gap. `component/logo.tsx` computes the width, uses the stacked
+  fallback below 86 columns (46 + 1 gap + 35 + 4 padding) with at least 22
+  rows and plain bold `embercode` below 22 columns. The epilogue wordmark in
   `util/presentation.ts` uses the same `logo` object, so it also shows the
-  bracket logo after exit; startup/continue strings use
+  wordmark after exit; startup/continue strings use
   `embercode` (`Run embercode to use vX`, `Continue embercode -s <id>`,
   `embercode mini -s <id>`, `embercode models`), while internal identifiers,
   file names (`opencode.json`), provider IDs, event names and URLs stay as

@@ -1,14 +1,10 @@
 # EmberCode CLI
 
-<p align="center">
-  <img src="docs/logo.svg" alt="EmberCode logo: two thick square brackets with rounded corner blocks" width="150">
-</p>
-
 EmberCode is a terminal coding agent for Linux. You run `embercode` in a project folder and talk to an AI model that can read files, edit code, search the tree and run shell commands.
 
 Its distinctive feature is a built-in network guard: every command that talks to the model runs inside an isolated network namespace behind a WireGuard tunnel to Cloudflare WARP, with a public VPN Gate server over OpenVPN as the fallback exit when WARP hands out addresses the free gateway already limits. Your real IP address never reaches the model gateway, and when you exit nothing stays behind: the namespace, the tunnels and the helper processes are destroyed by the kernel.
 
-Current version: 0.5.25. Terminal only (CLI + full-screen TUI that is a fork of the official OpenCode v2.6.4 TUI), built for Arch Linux.
+Current version: 0.5.26. Terminal only (CLI + full-screen TUI that is a fork of the official OpenCode v2.6.4 TUI), built for Arch Linux.
 
 ## What it does
 
@@ -84,7 +80,7 @@ embercode doctor --net        # full test: IP inside vs outside, gateway reachab
 
 ### TUI
 
-EmberCode uses a fork of the official OpenCode v2.6.4 TUI (TypeScript/Solid on OpenTUI) compiled to one binary. All UI behaviour, keys, menus, autocomplete, tabs, themes, dialogs and commands come from the upstream source; the EmberCode patch only adds `/title` and `/update`, the EmberCode name and the home wordmark. The home logo is the EmberCode bracket mark (see `docs/logo.svg`): two thick square brackets with rounded outer corner blocks, converted faithfully to terminal block cells (12 columns, 6 rows: `▗█▖`/`▝█▘` rounded corner blocks and `██` spines), with the bold text `embercode` next to it. It uses the theme text colour, so it stays white on dark themes and black on light themes. It becomes plain bold `embercode` on terminals narrower than 22 columns, or when the terminal is too short for the stacked form, and stacks the mark above the wordmark on terminals narrower than 26 columns with at least 22 rows. The same logo is used in the TUI header, the exit epilogue and the mini splash; images are never required in the terminal. Everything else is official OpenCode: black minimal layout, blue composer border, `Build · model · effort` line, `ctrl+p` command palette, `ctrl+x` leader keys (`n` new session, `l` sessions, `m` models, `t` themes, `s` status, `q` exit), `/` slash completion, official `/help`, `/exit` and all other commands.
+EmberCode uses a fork of the official OpenCode v2.6.4 TUI (TypeScript/Solid on OpenTUI) compiled to one binary. All UI behaviour, keys, menus, autocomplete, tabs, themes, dialogs and commands come from the upstream source; the EmberCode patch only adds `/title` and `/update`, the EmberCode name and the home wordmark. The home wordmark is the same block wordmark as 0.5.23, a clone of the OpenCode pixel wordmark: `embercode` in square block cells (6 rows; left `ember` grey, 46 columns; right `code` white, 35 columns; 82 columns plus the gap in total), centred above the composer. It becomes plain bold `embercode` on terminals narrower than 22 columns, or when the terminal is too short for the stacked form, and stacks in two blocks (ember above code) on terminals narrower than 86 columns with at least 22 rows. The same wordmark is used in the TUI header, the exit epilogue and the mini splash; images are never required in the terminal. Everything else is official OpenCode: black minimal layout, blue composer border, `Build · model · effort` line, `ctrl+p` command palette, `ctrl+x` leader keys (`n` new session, `l` sessions, `m` models, `t` themes, `s` status, `q` exit), `/` slash completion, official `/help`, `/exit` and all other commands.
 
 Under the fork, `embercode` starts a local OpenAI-compatible gateway proxy in the guard namespace and runs the fork binary against it. The proxy sends each request to the EmberCode free gateway with the official headers, our `<env>` block, Auto JB when enabled, per-request identity, immediate VPN Gate -> Tor -> Riseup rotation on limits (burned addresses skipped until the daily reset) and bounded tunnel recovery. It streams every text/reasoning delta to the TUI immediately and sends SSE keepalive comments while a rotation or tunnel restore is in progress. The guard status is shown live in the TUI footer (`● WARP <ip>`, `● rotating WARP...`, `● rotating VPN Gate...`, `● restoring WARP tunnel...` or `○ guard off`), by `embercode doctor` and by `/status` (View status in the TUI). Gateway errors stop with a readable message in the transcript, not an endless retry spinner.
 

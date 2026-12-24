@@ -70,15 +70,14 @@ test("the home screen is a faithful OpenCode 2.6.4 clone", () => {
     assert.match(raw, /\x1b\[48;2;8;8;8m/)
     assert.doesNotMatch(frame, /Session|Workspace|Context|Shortcuts|sidebar/i)
 
-    // EmberCode brackets logo (from the brand image) next to bold embercode
-    const logoRows = lines.filter((l) => /[█▀▄▖▗▘▝]/.test(l))
+    // EmberCode block wordmark clone of the OpenCode pixel wordmark, ember grey, code white
+    const logoRows = lines.filter((l) => /[█▀▄]/.test(l))
     assert.ok(logoRows.length >= 6, "logo rows")
-    assert.match(frame, /▗█▖  ▗█▖/)
-    assert.match(frame, /██        ██/)
-    assert.match(frame, /▝█▘  ▝█▘/)
-    assert.match(frame, /embercode/)
-    const logoLine = logoRows[0]
-    assert.ok(logoLine.indexOf("▗█▖") > 0)
+    assert.match(frame, /████████ ██████████ ████████ ████████ ████████/)
+    assert.match(frame, /████████ ████████ ████████ ████████/)
+    assert.doesNotMatch(frame, /▗█▖|▝█▘/)
+    const logoLine = logoRows[1]
+    assert.ok(logoLine.indexOf("████████ ██████████") > 0)
 
     // composer box with blue left border, panel interior, placeholder, metadata
     assert.match(frame, /┃/)
@@ -241,47 +240,45 @@ test("/hop without an active guard reports a discreet notice", () => {
   })
 })
 
-test("the home logo stays compact with margins and does not overlap the prompt", () => {
+test("the home wordmark stays compact with margins and does not overlap the prompt", () => {
   withScreen(
     (tui, lastFrame) => {
       tui.render()
       const lines = stripAnsi(lastFrame()).split("\n")
       const promptIndex = lines.findIndex((line) => line.includes("Ask anything"))
       assert.ok(promptIndex > 0)
-      const logoLines = lines.slice(0, promptIndex).filter((line) => /[█▗▖▘▝]/.test(line) || /embercode/.test(line))
+      const logoLines = lines.slice(0, promptIndex).filter((line) => /[█▀▄]/.test(line))
       assert.ok(logoLines.length >= 6, "logo rows")
       const trimmed = logoLines.map((line) => line.trim())
-      assert.ok(Math.max(...trimmed.map(visibleLength)) <= 22, "logo must stay 22 columns wide")
-      const wordRows = logoLines.filter((line) => line.includes("embercode"))
-      assert.equal(wordRows.length, 1, "wordmark must be one compact row")
-      assert.equal(trimmed.filter((line) => line.includes("embercode"))[0], "██        ██ embercode")
-      const first = logoLines[0]
-      assert.ok(first.indexOf("▗█▖") >= 40, "logo must be centered with wide margins")
+      assert.ok(Math.max(...trimmed.map(visibleLength)) <= 82, "wordmark must stay 82 columns wide")
+      const wordRow = logoLines.find((line) => line.includes("████████ ██████████"))
+      assert.ok(wordRow, "ember block row")
+      assert.equal(wordRow.indexOf("████████ ██████████"), 19, "wordmark must be centered with side margins")
       assert.ok(promptIndex > logoLines.length + 1, "logo and prompt must be separated")
     },
     { cols: 120, rows: 32 }
   )
 })
 
-test("narrow terminals stack the bracket mark above the wordmark or use plain text", () => {
+test("narrow terminals stack the ember/code blocks or use plain text", () => {
   withScreen((tui) => {
-    const stacked = tui.buildLogo(24, 28).map(stripAnsi)
-    assert.equal(stacked.length, 7)
-    assert.ok(stacked.some((line) => line.includes("▗█▖")))
-    assert.ok(stacked.some((line) => line.trim() === "embercode"))
-    assert.ok(Math.max(...stacked.map(visibleLength)) <= 24)
+    const stacked = tui.buildLogo(80, 28).map(stripAnsi)
+    assert.equal(stacked.length, 12)
+    assert.ok(stacked.some((line) => line.includes("████████ ██████████")))
+    assert.ok(stacked.some((line) => line.includes("████████ ████████ ████████ ████████")))
+    assert.ok(Math.max(...stacked.map((line) => visibleLength(line.trim()))) <= 46)
 
     const narrow = tui.buildLogo(18, 28).map(stripAnsi)
     assert.equal(narrow.length, 1)
     assert.match(narrow[0], /embercode/)
-    assert.doesNotMatch(narrow[0], /▗█▖/)
+    assert.doesNotMatch(narrow[0], /[█▀▄]/)
 
-    const short = tui.buildLogo(24, 18).map(stripAnsi)
+    const short = tui.buildLogo(80, 18).map(stripAnsi)
     assert.equal(short.length, 1)
     assert.match(short[0], /embercode/)
-    assert.doesNotMatch(short[0], /▗█▖/, "short terminals use plain text")
+    assert.doesNotMatch(short[0], /[█▀▄]/, "short terminals use plain text")
 
-    assert.deepEqual(tui.buildLogo(24, 14), [])
+    assert.deepEqual(tui.buildLogo(80, 14), [])
   })
 })
 

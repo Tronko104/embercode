@@ -1,3 +1,12 @@
+## 0.5.26 - 2026-12-24
+
+- Removed the brackets logo from the CLI/TUI: header, exit epilogue, mini
+  splash, standalone TUI renderer and README are back to the 0.5.23 block
+  wordmark (`ember` grey 46 columns, `code` white 35 columns, 6 rows). The
+  bracket logo is not used in the CLI/TUI anymore. Patch
+  `0012-embercode-brackets-logo.patch` and `docs/logo.svg` are removed; the
+  `/update` banner width fix and all other changes stay.
+
 ## 0.5.25 - 2026-12-24
 
 - Fix `/update` and the home-menu update notice: `releaseReady()` used

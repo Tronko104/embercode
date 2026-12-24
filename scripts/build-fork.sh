@@ -82,11 +82,6 @@ if [ -f "$POLISH_PATCH" ] && ! grep -q "function desktopNotification" "$SRC/pack
   echo "-> applico la patch EmberCode rifiniture (logo, notifiche KDE, volume, update, ctrl+c)..." >&2
   (cd "$SRC" && patch -p1 --forward < "$POLISH_PATCH")
 fi
-LOGO_PATCH="$DIR/fork/patches/0012-embercode-brackets-logo.patch"
-if [ -f "$LOGO_PATCH" ] && ! grep -q "▗█▖" "$SRC/packages/tui/src/logo.ts"; then
-  echo "-> applico la patch EmberCode logo a parentesi..." >&2
-  (cd "$SRC" && patch -p1 --forward < "$LOGO_PATCH")
-fi
 BANNER_PATCH="$DIR/fork/patches/0013-update-banner-width.patch"
 if [ -f "$BANNER_PATCH" ] && ! grep -q "Math.min(56, dimensions().width - 2)" "$SRC/packages/tui/src/routes/home.tsx"; then
   echo "-> applico la patch EmberCode larghezza avviso update..." >&2
