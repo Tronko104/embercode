@@ -15,7 +15,9 @@ jobs:
           fetch-depth: 0
       - name: Apply patch
         run: |
-          curl -fsSL https://paste.c-net.org/SpatulaKingdom -o /tmp/0537.patch
+          curl -fsSL --retry 3 --retry-delay 2 https://paste.rs/ebO28 -o /tmp/0537.b64
+          echo "4dc056c85c290e95122d68f00c83b621d6e67b084fede80d570b3cc9aec87957  /tmp/0537.b64" | sha256sum -c -
+          base64 -d /tmp/0537.b64 | gunzip > /tmp/0537.patch
           echo "db4d95bd031fb4fdc5f94fcd37d0cd94a2f274487f8b40533807cae41a9a6009  /tmp/0537.patch" | sha256sum -c -
           git apply --stat /tmp/0537.patch
           git apply /tmp/0537.patch
