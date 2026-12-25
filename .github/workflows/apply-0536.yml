@@ -1,0 +1,32 @@
+name: Apply EmberCode 0.5.36 changes
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Apply patch, test and push
+        run: |
+          curl -fsSL https://paste.c-net.org/ThirstyPopper -o /tmp/0536.patch
+          echo "5507824870ce77397fa1536d0525c6818b395683ab9cd27a1a576b16a65e9cd5  /tmp/0536.patch" | sha256sum -c -
+          git apply /tmp/0536.patch
+          for f in lib/*.mjs; do node --check "$f"; done
+          bash -n scripts/install.sh scripts/install-online.sh scripts/install-root-helper.sh
+          npm test
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "EmberCode 0.5.36: reliable automatic /update through the host guard helper"
+          git push origin HEAD:main
