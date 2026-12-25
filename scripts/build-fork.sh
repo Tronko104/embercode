@@ -122,6 +122,12 @@ if [ -f "$PRESET_DIALOG_PATCH" ] && ! grep -q "EmberCode: wrap the title" "$SRC/
   (cd "$SRC" && patch -p1 --forward < "$PRESET_DIALOG_PATCH")
 fi
 
+UPDATE_GUARD_PATCH="$DIR/fork/patches/0020-embercode-update-host.patch"
+if [ -f "$UPDATE_GUARD_PATCH" ] && ! grep -q "update-host.mjs" "$SRC/packages/cli/src/services/updater.ts"; then
+  echo "-> applico la patch EmberCode aggiornamento host..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$UPDATE_GUARD_PATCH")
+fi
+
 ARCH="$(uname -m)"
 case "$ARCH" in
   x86_64) BUN_ARCH="x64" ;;

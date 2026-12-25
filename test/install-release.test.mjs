@@ -30,7 +30,7 @@ function serve(map) {
   })
 }
 
-async function runInstall(base, extraEnv = {}, pinSha = GOOD_SHA) {
+async function runInstall(base, extraEnv = {}, pinSha = GOOD_SHA, prepare = null) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-install-test-"))
   const home = path.join(root, "home")
   const dest = path.join(home, ".local", "share", "embercode")
@@ -52,6 +52,7 @@ async function runInstall(base, extraEnv = {}, pinSha = GOOD_SHA) {
   const fakeBun = path.join(dest, "vendor", "bun")
   fs.writeFileSync(fakeBun, "#!/bin/sh\necho 0\n")
   fs.chmodSync(fakeBun, 0o755)
+  if (prepare) prepare({ dest, home, bin })
   const res = await new Promise((resolve) => {
     const child = spawn("bash", [path.join(repo, "scripts", "install.sh")], {
       cwd: repo,
@@ -89,7 +90,7 @@ test("install.sh downloads, verifies and installs the release fork binary and cl
     assert.ok(fs.statSync(installed).mode & 0o111)
     assert.equal(fs.existsSync(path.join(dest, "fork", "src")), false)
     assert.equal(fs.existsSync(path.join(dest, "fork", "node_modules")), false)
-    assert.match(res.stdout, /verificata e installata/)
+    assert.match(res.stdout, /verified and ready to install/)
     fs.rmSync(root, { recursive: true, force: true })
   } finally {
     await new Promise((r) => server.close(r))
@@ -105,7 +106,7 @@ test("install.sh rejects a fork binary with a wrong SHA-256 and does not compile
     const { res, root, dest } = await runInstall(base, {}, "0".repeat(64))
     assert.notEqual(res.status, 0)
     assert.equal(fs.existsSync(path.join(dest, "fork", "bin", "embercode")), false)
-    assert.match(res.stderr + res.stdout, /SHA-256 della TUI non valido/)
+    assert.match(res.stderr + res.stdout, /TUI SHA-256 mismatch/)
     assert.equal(/build-fork|scarico\/compilo/.test(res.stderr + res.stdout), false)
     fs.rmSync(root, { recursive: true, force: true })
   } finally {
@@ -119,8 +120,33 @@ test("install.sh fails clearly when the release asset is missing, unless the bui
     const { res, root, dest } = await runInstall(base)
     assert.notEqual(res.status, 0)
     assert.equal(fs.existsSync(path.join(dest, "fork", "bin", "embercode")), false)
-    assert.match(res.stderr + res.stdout, /Download del binario TUI/)
+    assert.match(res.stderr + res.stdout, /could not download the EmberCode v[0-9.]+ TUI binary/)
     assert.match(res.stderr + res.stdout, /EMBERCODE_BUILD_FORK=1/)
+    fs.rmSync(root, { recursive: true, force: true })
+  } finally {
+    await new Promise((r) => server.close(r))
+  }
+})
+
+test("install.sh keeps the previous installation intact when the new download fails", async () => {
+  const { server, base } = await serve({})
+  try {
+    let oldDest = ""
+    const { res, root, dest } = await runInstall(base, {}, GOOD_SHA, ({ dest }) => {
+      oldDest = dest
+      fs.mkdirSync(path.join(dest, "lib"), { recursive: true })
+      fs.mkdirSync(path.join(dest, "fork", "bin"), { recursive: true })
+      fs.writeFileSync(path.join(dest, "VERSION"), "0.5.34\n")
+      fs.writeFileSync(path.join(dest, "lib", "old.mjs"), "old library")
+      fs.writeFileSync(path.join(dest, "fork", "bin", "embercode"), "old binary")
+    })
+    assert.notEqual(res.status, 0)
+    assert.match(res.stderr + res.stdout, /could not download the EmberCode v[0-9.]+ TUI binary/)
+    assert.match(res.stderr + res.stdout, /EmberCode was not changed/)
+    assert.equal(fs.readFileSync(path.join(dest, "VERSION"), "utf8").trim(), "0.5.34")
+    assert.equal(fs.readFileSync(path.join(dest, "lib", "old.mjs"), "utf8"), "old library")
+    assert.equal(fs.readFileSync(path.join(dest, "fork", "bin", "embercode"), "utf8"), "old binary")
+    assert.equal(fs.readdirSync(oldDest).filter((name) => name.startsWith(".stage") || name.startsWith(".backup")).length, 0)
     fs.rmSync(root, { recursive: true, force: true })
   } finally {
     await new Promise((r) => server.close(r))
@@ -164,8 +190,8 @@ test("install.sh vendors pinned oh-my-opencode-slim and Superpowers sources", as
     assert.equal(fs.readFileSync(path.join(dest, "vendor", "oh-my-opencode-slim", "marker.txt"), "utf8"), "omo-vendor")
     assert.equal(fs.readFileSync(path.join(dest, "vendor", "superpowers", "COMMIT"), "utf8").trim(), SUPERPOWERS_COMMIT)
     assert.ok(fs.existsSync(path.join(dest, "vendor", "superpowers", "skills", "brainstorming", "SKILL.md")))
-    assert.match(res.stdout, /oh-my-opencode-slim 3\.0\.10 preinstallato/)
-    assert.match(res.stdout, /Superpowers .* preinstallato/)
+    assert.match(res.stdout, /oh-my-opencode-slim 3\.0\.10 preinstalled/)
+    assert.match(res.stdout, /Superpowers .* preinstalled/)
     fs.rmSync(root, { recursive: true, force: true })
   } finally {
     await new Promise((resolve) => server.close(resolve))

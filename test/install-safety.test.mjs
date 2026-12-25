@@ -95,7 +95,7 @@ test("install.sh does not trust a stale vendor/bun and rejects a bad download ha
     PATH: `${fakeBin}:${process.env.PATH}`
   })
   assert.notEqual(res.status, 0)
-  assert.match(res.stderr + res.stdout, /SHA-256 di bun non valido|download di bun fallito/)
+  assert.match(res.stderr + res.stdout, /bun SHA-256 mismatch|bun download failed/)
   assert.equal(fs.existsSync(fakeBun), false, "stale unverified bun must be removed")
   fs.rmSync(tmp, { recursive: true, force: true })
 })

@@ -5,6 +5,20 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DEST_RAW="${EMBERCODE_INSTALL_DIR-$HOME/.local/share/embercode}"
 BIN="${EMBERCODE_BIN_DIR:-$HOME/.local/bin}"
 
+curl_reason() {
+  local log="$1"
+  local reason=""
+  reason="$(sed -n 's/^curl: ([0-9]*) //p' "$log" 2>/dev/null | tail -1)"
+  case "$reason" in
+    *"Could not resolve host"*|*"resolve host"*) echo "DNS lookup failed (cannot resolve host)" ;;
+    *"Could not connect"*|*"Failed to connect"*|*"Failed to initialize"*) echo "cannot connect to the server" ;;
+    *"timed out"*|*"Operation too slow"*) echo "the connection timed out" ;;
+    *"HTTP"*) echo "$reason" ;;
+    "") echo "unknown network error" ;;
+    *) echo "$reason" ;;
+  esac
+}
+
 # Validate the install folder before anything is deleted. DEST must be an
 # "embercode" folder under $HOME, and must not contain the repo or $HOME.
 reject_dest() {
@@ -92,26 +106,28 @@ install_bun() {
   local arch
   arch="$(bun_arch || true)"
   if [ -z "$arch" ]; then
-    echo "!! bun: architettura $(uname -m) non supportata dall'installer automatico; installa bun manualmente e imposta EMBERCODE_BUN." >&2
+    echo "!! bun: architecture $(uname -m) is not supported by the automatic installer; install bun manually and set EMBERCODE_BUN." >&2
     return 1
   fi
   if bun_ok "$DEST/vendor/bun" "$arch"; then
-    echo "-> bun già installato e verificato in $DEST/vendor/bun"
+    echo "-> bun is already installed and verified in $DEST/vendor/bun"
     return 0
   fi
   rm -f "$DEST/vendor/bun"
-  echo "-> scarico bun ($BUN_VERSION, $arch) per il trasporto verso opencode.ai..."
+  echo "-> downloading bun ($BUN_VERSION, $arch) for transport to opencode.ai..."
   local tmp url
   tmp="$(mktemp -d /tmp/embercode-bun.XXXXXX)"
   url="https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-$(bun_extract_dir "$arch" | sed 's/^bun-linux-//').zip"
-  if ! curl -fsSL "$url" -o "$tmp/bun.zip"; then
+  if ! curl -fsSL --retry 2 --retry-delay 1 --retry-all-errors --connect-timeout 15 "$url" -o "$tmp/bun.zip" 2>"$tmp/curl.err"; then
+    local reason
+    reason="$(curl_reason "$tmp/curl.err")"
     rm -rf "$tmp"
-    echo "!! download di bun fallito: controlla la connessione e riprova." >&2
+    echo "Error: bun download failed: ${reason}. Check the internet connection and run the installer again." >&2
     return 1
   fi
   if ! printf '%s  %s\n' "$(bun_zip_sha "$arch")" "$tmp/bun.zip" | sha256sum -c - >/dev/null 2>&1; then
     rm -rf "$tmp"
-    echo "!! SHA-256 di bun non valido: download rifiutato." >&2
+    echo "Error: bun SHA-256 mismatch; download rejected." >&2
     return 1
   fi
   if command -v unzip >/dev/null 2>&1; then
@@ -122,12 +138,12 @@ install_bun() {
     python3 -m zipfile -e "$tmp/bun.zip" "$tmp"
   else
     rm -rf "$tmp"
-    echo "!! serve unzip (o bsdtar o python3) per estrarre bun." >&2
+    echo "Error: unzip, bsdtar or python3 is required to extract bun." >&2
     return 1
   fi
   if ! bun_ok "$tmp/$(bun_extract_dir "$arch")/bun" "$arch"; then
     rm -rf "$tmp"
-    echo "!! bun scaricato non valido (versione o SHA-256 non corrispondono): download rifiutato." >&2
+    echo "Error: downloaded bun is invalid (version or SHA-256 mismatch); download rejected." >&2
     return 1
   fi
   mkdir -p "$DEST/vendor"
@@ -135,7 +151,7 @@ install_bun() {
   chmod +x "$DEST/vendor/bun.new"
   mv -f "$DEST/vendor/bun.new" "$DEST/vendor/bun"
   rm -rf "$tmp"
-  echo "-> bun installato in $DEST/vendor/bun"
+  echo "-> bun installed in $DEST/vendor/bun"
 }
 
 # Bundled addons: pinned upstream sources, refreshed on install/update without
@@ -149,28 +165,28 @@ SUPERPOWERS_SHA256="${EMBERCODE_SUPERPOWERS_SHA256:-b45c9fc95dcee3f1bbad6b102cac
 
 install_addons() {
   if [ "${EMBERCODE_SKIP_ADDONS:-0}" = "1" ]; then
-    echo "-> addon vendor: salto richiesto da EMBERCODE_SKIP_ADDONS=1"
+    echo "-> addon vendor: skipped because EMBERCODE_SKIP_ADDONS=1"
     return 0
   fi
-  local tmp ok=0
+  local tmp
   tmp="$(mktemp -d /tmp/embercode-addons.XXXXXX)"
   mkdir -p "$DEST/vendor"
 
   # oh-my-opencode-slim package tree (plugin itself is registered in OpenCode config by the CLI).
-  if curl -fsSL --retry 2 --connect-timeout 15 "$OMO_URL" -o "$tmp/omo.tgz" \
+  if curl -fsSL --retry 2 --retry-delay 1 --connect-timeout 15 "$OMO_URL" -o "$tmp/omo.tgz" \
     && printf '%s  %s\n' "$OMO_SHA256" "$tmp/omo.tgz" | sha256sum -c - >/dev/null 2>&1 \
     && tar -xzf "$tmp/omo.tgz" -C "$tmp" 2>/dev/null; then
     rm -rf "$DEST/vendor/oh-my-opencode-slim.new"
     mv "$tmp/package" "$DEST/vendor/oh-my-opencode-slim.new"
     rm -rf "$DEST/vendor/oh-my-opencode-slim"
     mv "$DEST/vendor/oh-my-opencode-slim.new" "$DEST/vendor/oh-my-opencode-slim"
-    echo "-> oh-my-opencode-slim ${OMO_VERSION} preinstallato in $DEST/vendor/oh-my-opencode-slim"
+    echo "-> oh-my-opencode-slim ${OMO_VERSION} preinstalled in $DEST/vendor/oh-my-opencode-slim"
   else
-    echo "!! vendor oh-my-opencode-slim non scaricato/verificato: il plugin resta registrato e OpenCode lo installa da npm al primo avvio." >&2
+    echo "!! oh-my-opencode-slim vendor was not downloaded or verified: the plugin stays registered and OpenCode installs it from npm on first start." >&2
   fi
 
   # Superpowers skills from the pinned upstream commit.
-  if curl -fsSL --retry 2 --connect-timeout 15 "$SUPERPOWERS_URL" -o "$tmp/sp.tar.gz" \
+  if curl -fsSL --retry 2 --retry-delay 1 --connect-timeout 15 "$SUPERPOWERS_URL" -o "$tmp/sp.tar.gz" \
     && printf '%s  %s\n' "$SUPERPOWERS_SHA256" "$tmp/sp.tar.gz" | sha256sum -c - >/dev/null 2>&1 \
     && tar -xzf "$tmp/sp.tar.gz" -C "$tmp" "superpowers-${SUPERPOWERS_COMMIT}/skills" "superpowers-${SUPERPOWERS_COMMIT}/LICENSE" 2>/dev/null \
     && [ -d "$tmp/superpowers-${SUPERPOWERS_COMMIT}/skills" ]; then
@@ -181,48 +197,40 @@ install_addons() {
     printf '%s\n' "$SUPERPOWERS_COMMIT" > "$DEST/vendor/superpowers.new/COMMIT"
     rm -rf "$DEST/vendor/superpowers"
     mv "$DEST/vendor/superpowers.new" "$DEST/vendor/superpowers"
-    echo "-> Superpowers (${SUPERPOWERS_COMMIT:0:12}) preinstallato in $DEST/vendor/superpowers"
+    echo "-> Superpowers (${SUPERPOWERS_COMMIT:0:12}) preinstalled in $DEST/vendor/superpowers"
   else
-    echo "!! vendor Superpowers non scaricato/verificato: le skill Superpowers non verranno aggiornate in questo giro." >&2
+    echo "!! Superpowers vendor was not downloaded or verified: Superpowers skills are not updated this time." >&2
   fi
   rm -rf "$tmp"
 }
 
 mkdir -p "$DEST" "$BIN"
 echo "-> installing EmberCode into $DEST ..."
-rm -rf "$DEST/lib" "$DEST/scripts" "$DEST/bin" "$DEST/docs" "$DEST/fork"
-mkdir -p "$DEST/bin"
-cp -r "$DIR/lib" "$DIR/scripts" "$DIR/docs" "$DIR/VERSION" "$DIR/package.json" "$DIR/README.md" "$DIR/LICENSE" "$DEST/"
-if [ -f "$DIR/AGENTS.md" ]; then cp "$DIR/AGENTS.md" "$DEST/"; fi
-mkdir -p "$DEST/fork"
-if [ -d "$DIR/fork/patches" ]; then cp -r "$DIR/fork/patches" "$DEST/fork/"; fi
-if [ -f "$DIR/fork/SHA256SUMS" ]; then cp "$DIR/fork/SHA256SUMS" "$DEST/fork/"; fi
-cp "$DIR/bin/embercode" "$DEST/bin/embercode"
-chmod +x "$DEST/bin/embercode" "$DEST/scripts/install.sh" "$DEST/scripts/uninstall.sh" "$DEST/scripts/install-root-helper.sh" "$DEST/scripts/uninstall-root-helper.sh" "$DEST/scripts/build-fork.sh"
-ln -sf "$DEST/bin/embercode" "$BIN/embercode"
+VERSION="$(tr -d '[:space:]' < "$DIR/VERSION")"
 
-# TUI: official OpenCode v2.6.4 fork, downloaded from the GitHub release and
-# verified with SHA-256. Local compilation is only an explicit fallback.
-VERSION="$(cat "$DEST/VERSION")"
-rm -rf "$DEST/fork/src" "$DEST/fork/node_modules" "$DEST/fork/build" \
-  "$DIR/fork/src" "$DIR/fork/node_modules" "$DIR/fork/build"
-mkdir -p "$DEST/fork/bin"
-FORK_BIN="$DEST/fork/bin/embercode"
 FORK_TMP="$(mktemp -d /tmp/embercode-fork-dl.XXXXXX)"
-trap 'rm -rf "$FORK_TMP"' EXIT
+STAGE=""
+cleanup() {
+  [ -n "$STAGE" ] && rm -rf "$STAGE"
+  rm -rf "$FORK_TMP"
+}
+trap cleanup EXIT
 
 fetch_release_fork() {
   local arch asset url expected sha_url
   arch="$(uname -m)"
   if [ "$arch" != "x86_64" ]; then
-    echo "-> release TUI: nessun binario precompilato per $arch" >&2
+    echo "-> release TUI: no prebuilt binary for $arch" >&2
     return 1
   fi
   asset="embercode-linux-x64"
   url="${EMBERCODE_FORK_URL:-https://github.com/Tronko104/embercode/releases/download/v${VERSION}/${asset}}"
   sha_url="${url}.sha256"
-  echo "-> scarico la TUI EmberCode v${VERSION} dalla release..."
-  if ! curl -fsSL --retry 2 --connect-timeout 20 "$url" -o "$FORK_TMP/$asset"; then
+  echo "-> downloading the EmberCode v${VERSION} TUI from the release..."
+  if ! curl -fsSL --retry 2 --retry-delay 1 --retry-all-errors --connect-timeout 20 "$url" -o "$FORK_TMP/$asset" 2>"$FORK_TMP/curl.err"; then
+    local reason
+    reason="$(curl_reason "$FORK_TMP/curl.err")"
+    echo "!! TUI download failed: ${reason}." >&2
     return 1
   fi
   expected=""
@@ -230,46 +238,79 @@ fetch_release_fork() {
     expected="$(awk -v v="v${VERSION}" '$1 == v { print $2; exit }' "$DIR/fork/SHA256SUMS")"
   fi
   if [ -z "$expected" ]; then
-    if curl -fsSL --retry 2 --connect-timeout 20 "$sha_url" -o "$FORK_TMP/$asset.sha256"; then
+    if curl -fsSL --retry 2 --retry-delay 1 --connect-timeout 20 "$sha_url" -o "$FORK_TMP/$asset.sha256"; then
       expected="$(awk '{ print $1; exit }' "$FORK_TMP/$asset.sha256")"
     fi
   fi
   if [ -z "$expected" ]; then
-    echo "!! SHA-256 della TUI non disponibile per v${VERSION}." >&2
+    echo "!! TUI SHA-256 is not available for v${VERSION}." >&2
     return 1
   fi
   if ! printf '%s  %s\n' "$expected" "$FORK_TMP/$asset" | sha256sum -c - >/dev/null 2>&1; then
-    echo "!! SHA-256 della TUI non valido per v${VERSION}: download rifiutato." >&2
+    echo "!! TUI SHA-256 mismatch for v${VERSION}: download rejected." >&2
     return 1
   fi
-  cp "$FORK_TMP/$asset" "$FORK_BIN"
-  chmod +x "$FORK_BIN"
-  echo "-> TUI EmberCode v${VERSION} verificata e installata."
+  chmod +x "$FORK_TMP/$asset"
+  echo "-> EmberCode v${VERSION} TUI verified and ready to install."
   return 0
 }
 
-if [ -n "${EMBERCODE_FORK_BIN:-}" ] && [ -x "$EMBERCODE_FORK_BIN" ]; then
-  echo "-> installo la TUI EmberCode da $EMBERCODE_FORK_BIN ..."
-  cp "$EMBERCODE_FORK_BIN" "$FORK_BIN"
-elif ! fetch_release_fork; then
+prepare_fork() {
+  if [ -n "${EMBERCODE_FORK_BIN:-}" ] && [ -x "$EMBERCODE_FORK_BIN" ]; then
+    echo "-> installing the EmberCode TUI from $EMBERCODE_FORK_BIN ..."
+    cp "$EMBERCODE_FORK_BIN" "$FORK_TMP/embercode-linux-x64"
+    chmod +x "$FORK_TMP/embercode-linux-x64"
+    return 0
+  fi
+  fetch_release_fork
+}
+
+# Download and verify every network asset before changing the installed files:
+# a failed update must never leave a half-installed EmberCode behind.
+if ! prepare_fork; then
   if [ "${EMBERCODE_BUILD_FORK:-0}" = "1" ]; then
-    echo "-> scarico/compilo la TUI dal sorgente ufficiale OpenCode v2.6.4 (fallback esplicito, circa 2,6 GB)..."
-    bash "$DIR/scripts/build-fork.sh" "$FORK_BIN"
+    echo "-> downloading/building the TUI from official OpenCode v2.6.4 source (explicit fallback, about 2.6 GB)..."
+    bash "$DIR/scripts/build-fork.sh" "$FORK_TMP/embercode-linux-x64"
   else
-    echo "!! Download del binario TUI v${VERSION} fallito (release GitHub non disponibile o checksum errato)." >&2
-    echo "   Riprova piu tardi. Per compilare in locale (circa 2,6 GB) usa: EMBERCODE_BUILD_FORK=1 bash scripts/install.sh" >&2
+    echo "Error: could not download the EmberCode v${VERSION} TUI binary (GitHub release unavailable or checksum mismatch)." >&2
+    echo "EmberCode was not changed. Try again later. To build locally (about 2.6 GB) run: EMBERCODE_BUILD_FORK=1 bash scripts/install.sh" >&2
     exit 1
   fi
 fi
-chmod +x "$FORK_BIN" "$DEST/scripts/build-fork.sh"
 if [ "${EMBERCODE_SKIP_BUN:-0}" != "1" ]; then
   install_bun
 fi
 install_addons
+
+# Build the complete new core layout in a staging folder, then swap folders by
+# rename (same filesystem). Existing vendor files and user data are untouched.
+STAGE="$(mktemp -d "$DEST/.stage.XXXXXX")"
+mkdir -p "$STAGE/bin" "$STAGE/fork/bin"
+cp -r "$DIR/lib" "$DIR/scripts" "$DIR/docs" "$STAGE/"
+cp "$DIR/bin/embercode" "$STAGE/bin/embercode"
+for file in VERSION package.json README.md LICENSE AGENTS.md; do
+  if [ -f "$DIR/$file" ]; then cp "$DIR/$file" "$STAGE/"; fi
+done
+if [ -d "$DIR/fork/patches" ]; then cp -r "$DIR/fork/patches" "$STAGE/fork/"; fi
+if [ -f "$DIR/fork/SHA256SUMS" ]; then cp "$DIR/fork/SHA256SUMS" "$STAGE/fork/"; fi
+cp "$FORK_TMP/embercode-linux-x64" "$STAGE/fork/bin/embercode"
+chmod +x "$STAGE/bin/embercode" "$STAGE/scripts/install.sh" "$STAGE/scripts/uninstall.sh" \
+  "$STAGE/scripts/install-root-helper.sh" "$STAGE/scripts/uninstall-root-helper.sh" \
+  "$STAGE/scripts/build-fork.sh" "$STAGE/fork/bin/embercode"
+
+BACKUP="$(mktemp -d "$DEST/.backup.XXXXXX")"
+for item in lib scripts docs bin fork VERSION package.json README.md LICENSE AGENTS.md; do
+  if [ -e "$DEST/$item" ] || [ -L "$DEST/$item" ]; then mv "$DEST/$item" "$BACKUP/$item"; fi
+  if [ -e "$STAGE/$item" ] || [ -L "$STAGE/$item" ]; then mv "$STAGE/$item" "$DEST/$item"; fi
+done
+rm -rf "$BACKUP" "$STAGE"
+STAGE=""
+ln -sf "$DEST/bin/embercode" "$BIN/embercode"
+
 echo "Installed: $BIN/embercode"
 echo "Version: $(cat "$DEST/VERSION")"
 echo ""
-echo "One-time privileged step: install the root-owned guard helper:"
+echo "Root helper (one time, only if not installed yet):"
 echo "  sudo $DEST/scripts/install-root-helper.sh"
 
 echo ""

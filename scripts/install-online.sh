@@ -14,69 +14,108 @@ if [ "$(id -u)" -ne 0 ]; then
   if command -v sudo >/dev/null 2>&1; then
     SUDO="sudo"
   else
-    echo "!! sudo non trovato: salto l'installazione dei pacchetti di sistema." >&2
+    echo "!! sudo not found: skipping system package installation." >&2
   fi
 fi
 
 if [ -r /etc/os-release ]; then
   # shellcheck disable=SC1091
   . /etc/os-release
-  echo "-> distribuzione: ${PRETTY_NAME:-${ID:-sconosciuta}}"
+  echo "-> distribution: ${PRETTY_NAME:-${ID:-unknown}}"
 fi
 
 install_pkgs() {
   if [ -z "$SUDO" ] && [ "$(id -u)" -ne 0 ]; then
-    echo "!! niente sudo: salto i pacchetti di sistema."
+    echo "!! no sudo: skipping system packages."
     return 0
   fi
   if command -v pacman >/dev/null 2>&1; then
-    echo "-> uso pacman..."
+    echo "-> using pacman..."
     $SUDO pacman -S --needed --noconfirm nodejs iproute2 wireguard-tools openvpn nftables sudo util-linux curl unzip wl-clipboard xclip
   elif command -v apt-get >/dev/null 2>&1; then
-    echo "-> uso apt..."
+    echo "-> using apt..."
     $SUDO apt-get update -y
     $SUDO apt-get install -y nodejs npm iproute2 wireguard-tools openvpn nftables sudo util-linux curl unzip ca-certificates wl-clipboard xclip
   elif command -v dnf >/dev/null 2>&1; then
-    echo "-> uso dnf..."
+    echo "-> using dnf..."
     $SUDO dnf install -y nodejs iproute wireguard-tools openvpn nftables sudo util-linux curl unzip ca-certificates wl-clipboard xclip
   elif command -v yum >/dev/null 2>&1; then
-    echo "-> uso yum..."
+    echo "-> using yum..."
     $SUDO yum install -y nodejs iproute wireguard-tools openvpn nftables sudo util-linux curl unzip ca-certificates wl-clipboard xclip
   elif command -v zypper >/dev/null 2>&1; then
-    echo "-> uso zypper..."
+    echo "-> using zypper..."
     $SUDO zypper --non-interactive install nodejs iproute2 wireguard-tools openvpn nftables sudo util-linux curl unzip ca-certificates wl-clipboard xclip
   elif command -v apk >/dev/null 2>&1; then
-    echo "-> uso apk..."
+    echo "-> using apk..."
     $SUDO apk add nodejs npm iproute2 wireguard-tools openvpn nftables sudo util-linux curl unzip ca-certificates
   else
-    echo "!! gestore di pacchetti non riconosciuto: salto i pacchetti di sistema." >&2
-    echo "   Servono comunque: node (>=20), ip, wg, sudo, setpriv, curl." >&2
+    echo "!! package manager not recognized: skipping system packages." >&2
+    echo "   Required anyway: node (>=20), ip, wg, sudo, setpriv, curl." >&2
     return 0
   fi
 }
 
-echo "-> installo le dipendenze di sistema (può chiedere la password di sudo)..."
+echo "-> installing system dependencies (sudo may ask for the password)..."
 install_pkgs
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "Error: Node.js non installato. Installalo (>=20) e riprova." >&2
+  echo "Error: Node.js is not installed. Install Node.js 20 or newer and try again." >&2
   exit 1
 fi
 MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 if [ "$MAJOR" -lt 20 ]; then
-  echo "Error: serve Node.js 20 o superiore (trovato $(node -v))." >&2
+  echo "Error: Node.js 20 or newer is required (found $(node -v))." >&2
   exit 1
 fi
 
-echo "-> scarico EmberCode..."
-mkdir -p "$TMP/src"
-curl -fsSL "https://github.com/$REPO/archive/refs/heads/$REF.tar.gz" | tar -xz -C "$TMP/src" --strip-components=1
+curl_reason() {
+  local log="$1" reason=""
+  reason="$(sed -n 's/^curl: ([0-9]*) //p' "$log" 2>/dev/null | tail -1)"
+  case "$reason" in
+    *"Could not resolve host"*|*"resolve host"*) echo "DNS lookup failed (cannot resolve GitHub)" ;;
+    *"Could not connect"*|*"Failed to connect"*|*"Failed to initialize"*) echo "cannot connect to GitHub" ;;
+    *"timed out"*|*"Operation too slow"*) echo "the connection timed out" ;;
+    *"HTTP"*) echo "$reason" ;;
+    "") echo "unknown network error" ;;
+    *) echo "$reason" ;;
+  esac
+}
 
-echo "-> installo EmberCode..."
+echo "-> downloading EmberCode..."
+mkdir -p "$TMP/src"
+archive="$TMP/main.tar.gz"
+downloaded=0
+for url in \
+  "https://github.com/$REPO/archive/refs/heads/$REF.tar.gz" \
+  "https://codeload.github.com/$REPO/tar.gz/refs/heads/$REF"; do
+  for attempt in 1 2 3; do
+    if curl -fsSL --connect-timeout 15 --max-time 300 --retry 2 --retry-delay 2 --retry-all-errors -o "$archive" "$url" 2>"$TMP/curl.err"; then
+      downloaded=1
+      break 2
+    fi
+    sleep 1
+  done
+done
+if [ "$downloaded" != 1 ]; then
+  rm -f "$archive"
+  echo "Error: could not download EmberCode from GitHub: $(curl_reason "$TMP/curl.err"). Check your internet connection and try again." >&2
+  exit 1
+fi
+if [ ! -s "$archive" ] || [ "$(od -An -tx1 -N2 "$archive" | tr -d ' ')" != "1f8b" ]; then
+  rm -f "$archive"
+  echo "Error: GitHub returned an invalid EmberCode archive. Nothing was installed. Try again." >&2
+  exit 1
+fi
+if ! tar -xzf "$archive" -C "$TMP/src" --strip-components=1; then
+  echo "Error: the downloaded EmberCode archive could not be extracted. Nothing was installed." >&2
+  exit 1
+fi
+
+echo "-> installing EmberCode..."
 bash "$TMP/src/scripts/install.sh"
 DEST="${EMBERCODE_INSTALL_DIR:-$HOME/.local/share/embercode}"
 
-echo "-> installo l'helper di root (può chiedere ancora la password di sudo)..."
+echo "-> installing the root helper (sudo may ask for the password again)..."
 $SUDO "$DEST/scripts/install-root-helper.sh"
 
 BIN="${EMBERCODE_BIN_DIR:-$HOME/.local/bin}"
@@ -86,10 +125,10 @@ if ! echo ":$PATH:" | grep -q ":$BIN:"; then
     *zsh) SHELLRC="$HOME/.zshrc" ;;
   esac
   echo "export PATH=\"$BIN:\$PATH\"" >> "$SHELLRC"
-  echo "-> aggiunto $BIN al PATH in $SHELLRC (riapri il terminale)"
+  echo "-> added $BIN to PATH in $SHELLRC (reopen the terminal)"
 fi
 
 echo
-echo "Fatto. Versione: $(cat "$DEST/VERSION")"
-echo "Controlla con: embercode doctor"
-echo "Avvia con:     embercode   (chiede la password di sudo per il tunnel)"
+echo "Done. Version: $(cat "$DEST/VERSION")"
+echo "Check with:  embercode doctor"
+echo "Start with:  embercode   (asks for the sudo password for the tunnel)"

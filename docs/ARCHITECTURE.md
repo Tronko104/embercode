@@ -45,7 +45,9 @@ lib/gateway-proxy.mjs      local OpenAI-compatible proxy for the fork: headers, 
 lib/tui.mjs                legacy Node TUI clone (kept for the old tests, not started anymore)
 lib/themes.mjs             OpenCode theme palettes and truecolor helpers
 lib/title.mjs              /title: build the title request and clean the model answer
-lib/updater.mjs            /update and the startup version check (EmberCode only, never OpenCode)
+lib/updater.mjs            legacy Node TUI updater (EmberCode only, never OpenCode)
+lib/guard-update.mjs       host-network EmberCode update engine for the root guard helper
+lib/update-host.mjs        user-side control-socket client used by the fork /update and checks
 scripts/install.sh         installation into ~/.local
 scripts/install-root-helper.sh  (sudo) root-owned copy of the helper in /usr/local/libexec/embercode
 bin/wgcf                   downloaded on first run (not in the archive)
@@ -93,24 +95,29 @@ is the only delta on upstream:
   `Effect.orElseSucceed`, which exists in Effect 4.1.0; the old `catchAll`
   call made `/update` fail with `k3.catchAll is not a function`). The banner
   gets its own width up to 56 columns (`0013-update-banner-width.patch`) instead
-  of the compact 22-column logo width, so it stays on one line. Applying `/update`
-  downloads `main.tar.gz` from `Tronko104/embercode`, extracts it in a temp
-  folder, runs `scripts/install.sh`, and runs
-  `sudo .../install-root-helper.sh` only when a helper `FILES` entry differs
-  from `/usr/local/libexec/embercode`. Before calling the updater the TUI
-  calls `renderer.suspend()` (leaves the alternate screen, restores cooked
-  mode and cursor). The updater child runs with `detached: false` so it stays
-  in the TUI session and keeps the controlling terminal. The helper install
-  uses `sudo -A` with a temporary askpass script that opens `/dev/tty`,
-  prints the sudo prompt and reads the password with echo off (Ctrl+C restores
-  echo and exits 130). When the update succeeds the TUI stays suspended and
-  calls `exit()`: it closes once with exit code 0 and the epilogue prints the
-  `embercode` wordmark plus `EmberCode aggiornato a vX, riavvia con embercode`
-  and `Run embercode to use vX`; there is no reopening and no Restart dialog.
-  If `sudo` is missing, the prompt is cancelled or any step fails, the TUI
-  calls `renderer.resume()`, stays open and the dialog shows the error; the
-  old helper stays installed. Network / download errors leave the system
-  unchanged. It never installs OpenCode.
+  of the compact 22-column logo width, so it stays on one line. The guard runs
+  the CLI inside a WARP namespace whose DNS can fail on github.com. The fork
+  updater (`0020-embercode-update-host.patch`) therefore asks the root guard
+  helper, which runs on the host network, for the version check, release
+  readiness and the update itself through `lib/update-host.mjs` over the
+  control socket. The helper uses `lib/guard-update.mjs` to download the tag
+  archive with retries and a codeload fallback, validate and extract it in a
+  root-owned temp folder, run `scripts/install.sh` as the normal user, verify
+  the installed`VERSION`, and atomically update its root-owned modules from the
+  same verified archive (no sudo prompt). If the helper or client is not
+  available, the updater falls back to a direct download with retries and a
+  codeload fallback; any helper module change still needed there uses only
+  non-interactive `sudo -n` and prints the manual command when sudo is not
+  cached. Failure messages state the cause and suggestion and never leave a
+  partial installation. Before calling the updater the TUI calls
+  `renderer.suspend()` (leaves the alternate screen, restores cooked mode and
+  cursor). The updater child runs with `detached: false` and inherits the guard
+  environment (`extendEnv: true`), so it keeps the controlling terminal and the
+  control socket credentials. When the update succeeds the TUI stays suspended
+  and calls `exit()`: it closes once with exit code 0 and the epilogue prints
+  the `embercode` wordmark plus the restart notice; there is no reopening and
+  no Restart dialog. If any step fails, the TUI calls `renderer.resume()`,
+  stays open and the dialog shows the error. It never installs OpenCode.
 - Guard status in the home footer and in the prompt footer: `● WARP <ip>` (or `● VPN Gate <ip>`) when `EMBERCODE_IN_GUARD=1`, or `○ guard off` without the guard. `packages/tui/src/util/embercode-guard.ts` polls the JSON status file (`EMBERCODE_STATUS_FILE`, under `~/.embercode/logs/gateway-status.json`) every 250 ms, so `● rotating WARP...`, `● rotating VPN Gate...`, `● restoring WARP tunnel...`, a same-IP restart notice and the new exit IP appear live while a turn runs.
 - Branding: EmberCode window title, update dialog texts and the home
   wordmark. `packages/tui/src/logo.ts` holds the 0.5.23 block wordmark

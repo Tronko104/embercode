@@ -1,0 +1,277 @@
+--- a/packages/cli/src/services/updater.ts
++++ b/packages/cli/src/services/updater.ts
+@@ -249,11 +249,12 @@
+     // The prefix's npm and the package's postinstall run `node` from PATH, which may be missing or belong to another
+     // Node install, so put the prefix's own node first.
+     const options = {
+-      // Keep the child in our session so it keeps the controlling terminal: sudo/askpass
+-      // must be able to open /dev/tty while the TUI is suspended.
++      // Keep the child in our session so it keeps the controlling terminal while the TUI is suspended.
+       detached: false,
++      // Inherit the guard environment (control socket, token, app root, node path).
++      extendEnv: true,
+       ...(command[0] === prefixNpm
+-        ? { env: { PATH: [npmBin, process.env.PATH].filter(Boolean).join(path.delimiter) }, extendEnv: true }
++        ? { env: { PATH: [npmBin, process.env.PATH].filter(Boolean).join(path.delimiter) } }
+         : {}),
+     }
+     return yield* appProcess
+@@ -442,27 +443,80 @@
+     return version
+   })
+ 
++  // The guard runs the CLI inside a WARP namespace whose DNS can fail on github.com.
++  // When the installed app root provides the host update client, use the guard helper
++  // (running on the host network) for the version check and release readiness, and
++  // fall back to the direct fetch when the client or helper is not available.
++  const updateClientPath = () => {
++    const root = process.env.EMBERCODE_APP_ROOT || ""
++    return root ? path.join(root, "lib", "update-host.mjs") : ""
++  }
++  const hasHostUpdateClient = Effect.fnUntraced(function* () {
++    if (!process.env.EMBERCODE_CONTROL_SOCK || !process.env.EMBERCODE_CONTROL_TOKEN) return false
++    const client = updateClientPath()
++    if (!client) return false
++    return yield* fs.exists(client).pipe(Effect.orElseSucceed(() => false))
++  })
++  const hostLatest = Effect.fnUntraced(function* () {
++    if (!(yield* hasHostUpdateClient())) return undefined
++    const result = yield* exec([process.env.EMBERCODE_NODE || "node", updateClientPath(), "latest"], "30 seconds").pipe(
++      Effect.orElseSucceed(() => ({ code: 3, stdout: "", stderr: "" })),
++    )
++    if (result.code === 3) return undefined
++    if (result.code !== 0)
++      return yield* Effect.fail(
++        new UpgradeError({
++          title: "Could not check for EmberCode updates",
++          detail: conciseDetail(result.stderr) || conciseDetail(result.stdout) || "The update check failed.",
++          retry: "Check your internet connection, then run /update again.",
++        }),
++      )
++    const version = result.stdout.trim()
++    if (!parseReleaseVersion(version))
++      return yield* Effect.fail(
++        new UpgradeError({
++          title: "Could not check for EmberCode updates",
++          detail: "The update check returned an invalid version.",
++          retry: "Check your internet connection, then run /update again.",
++        }),
++      )
++    return version
++  })
++  const hostReleaseReady = Effect.fnUntraced(function* (version: string) {
++    if (!(yield* hasHostUpdateClient())) return undefined
++    const result = yield* exec([process.env.EMBERCODE_NODE || "node", updateClientPath(), "ready", version], "30 seconds").pipe(
++      Effect.orElseSucceed(() => ({ code: 3, stdout: "", stderr: "" })),
++    )
++    if (result.code === 3) return undefined
++    if (result.code !== 0) return false
++    return result.stdout.trim() === "true"
++  })
++
+   const latest = (_selected?: Method) =>
+-    Effect.tryPromise({
+-      try: async (signal) => {
+-        const res = await fetch("https://raw.githubusercontent.com/Tronko104/embercode/main/VERSION", {
+-          headers: { "user-agent": "embercode" },
+-          signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+-        })
+-        if (!res.ok) throw new Error(`VERSION check returned HTTP ${res.status}`)
+-        const text = (await res.text()).trim()
+-        if (!parseReleaseVersion(text)) throw new Error(`Invalid version: ${text}`)
+-        return text
+-      },
+-      catch: (cause) =>
+-        new UpgradeError(
+-          {
+-            title: "Could not check for EmberCode updates",
+-            detail: errorDetail(cause),
+-            retry: "Check your network, then run /update again.",
+-          },
+-          { cause },
+-        ),
++    Effect.gen(function* () {
++      const host = yield* hostLatest()
++      if (host) return host
++      return yield* Effect.tryPromise({
++        try: async (signal) => {
++          const res = await fetch("https://raw.githubusercontent.com/Tronko104/embercode/main/VERSION", {
++            headers: { "user-agent": "embercode" },
++            signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
++          })
++          if (!res.ok) throw new Error(`VERSION check returned HTTP ${res.status}`)
++          const text = (await res.text()).trim()
++          if (!parseReleaseVersion(text)) throw new Error(`Invalid version: ${text}`)
++          return text
++        },
++        catch: (cause) =>
++          new UpgradeError(
++            {
++              title: "Could not check for EmberCode updates",
++              detail: errorDetail(cause),
++              retry: "Check your network, then run /update again.",
++            },
++            { cause },
++          ),
++      })
+     })
+ 
+   const managedError = (owner: { name: string; command: string }, target: string) =>
+@@ -689,7 +743,8 @@
+       yield* Effect.logInfo("update check done", { action: "up-to-date" })
+       return undefined
+     }
+-    if (!(yield* releaseReady(version))) {
++    const hostReady = yield* hostReleaseReady(version)
++    if (!(hostReady === undefined ? yield* releaseReady(version) : hostReady)) {
+       yield* Effect.logInfo("update check done", { action: "release-not-ready", version })
+       return undefined
+     }
+@@ -719,45 +774,84 @@
+     if (!parseReleaseVersion(version)) return yield* Effect.fail(new Error(`Invalid version: ${version}`))
+     const script = [
+       "set -euo pipefail",
++      `echo "Updating EmberCode to v${version}..."`,
+       'tmp="$(mktemp -d /tmp/embercode-update.XXXXXX)"',
+-      'askpass=""',
+-      'cleanup() { [ -n "$askpass" ] && rm -f "$askpass"; rm -rf "$tmp"; }',
++      'cleanup() { rm -rf "$tmp"; }',
+       "trap cleanup EXIT",
+-      `curl -fsSL "https://github.com/Tronko104/embercode/archive/refs/tags/v${version}.tar.gz" | tar -xz -C "$tmp" --strip-components=1`,
+-      'if [ "$(tr -d "[:space:]" < "$tmp/VERSION")" != "' + version + '" ]; then echo "embercode: update archive VERSION does not match v' + version + '" >&2; exit 1; fi',
+-      'bash "$tmp/scripts/install.sh"',
+-      'chmod +x "$tmp/scripts/install-root-helper.sh"',
++      // Preferred path: the root guard helper downloads, verifies and installs
++      // on the host network (outside WARP) and updates its own modules.
++      'root="${EMBERCODE_APP_ROOT:-$HOME/.local/share/embercode}"',
++      'client="$root/lib/update-host.mjs"',
++      'node_bin="${EMBERCODE_NODE:-node}"',
++      'if [ -f "$client" ] && command -v "$node_bin" >/dev/null 2>&1; then',
++      '  set +e',
++      '  "$node_bin" "$client" apply "' + version + '"',
++      '  host_status=$?',
++      '  set -e',
++      '  if [ "$host_status" = 0 ]; then exit 0; fi',
++      '  if [ "$host_status" = 1 ]; then exit 1; fi',
++      'fi',
++      // Fallback: direct download when running without the guard helper.
++      'echo "-> host update helper unavailable; downloading EmberCode with the current network..." >&2',
++      'archive="$tmp/main.tar.gz"',
++      'downloaded=0',
++      'for url in "https://github.com/Tronko104/embercode/archive/refs/tags/v' + version + '.tar.gz" "https://codeload.github.com/Tronko104/embercode/tar.gz/refs/tags/v' + version + '"; do',
++      '  for attempt in 1 2 3; do',
++      '    if curl -fsSL --connect-timeout 15 --max-time 300 --retry 2 --retry-delay 2 --retry-all-errors -o "$archive" "$url" 2>"$tmp/curl.err"; then',
++      '      downloaded=1',
++      '      break 2',
++      '    fi',
++      '    sleep 1',
++      '  done',
++      'done',
++      'if [ "$downloaded" != 1 ]; then',
++      '  reason="$(sed -n "s/^curl: ([0-9]*) //p" "$tmp/curl.err" 2>/dev/null | tail -1)"',
++      '  case "$reason" in',
++      '    *"Could not resolve host"*|*"resolve host"*) reason="DNS lookup failed (cannot resolve GitHub)" ;;',
++      '    *"Could not connect"*|*"Failed to connect"*|*"Failed to initialize"*) reason="cannot connect to GitHub" ;;',
++      '    *"timed out"*|*"Operation too slow"*) reason="the connection timed out" ;;',
++      '    *"HTTP"*) ;;',
++      '    "") reason="unknown network error" ;;',
++      '  esac',
++      '  rm -f "$archive"',
++      '  echo "embercode: update failed: could not download EmberCode v' + version + ' from GitHub: ${reason}. Check your internet connection, then run /update again. EmberCode was not changed." >&2',
++      '  exit 1',
++      'fi',
++      'if [ ! -s "$archive" ] || [ "$(od -An -tx1 -N2 "$archive" | tr -d " ")" != "1f8b" ]; then',
++      '  rm -f "$archive"',
++      '  echo "embercode: update failed: GitHub returned an invalid update archive. EmberCode was not changed. Run /update again." >&2',
++      '  exit 1',
++      'fi',
++      'extract="$tmp/src"',
++      'mkdir -p "$extract"',
++      'if ! tar -xzf "$archive" -C "$extract" --strip-components=1 2>"$tmp/tar.err"; then',
++      '  echo "embercode: update failed: the downloaded archive could not be extracted. EmberCode was not changed. Run /update again." >&2',
++      '  exit 1',
++      'fi',
++      'if [ "$(tr -d "[:space:]" < "$extract/VERSION" 2>/dev/null || true)" != "' + version + '" ]; then',
++      '  echo "embercode: update failed: update archive VERSION does not match v' + version + '. EmberCode was not changed." >&2',
++      '  exit 1',
++      'fi',
++      'if ! EMBERCODE_INSTALL_DIR="${EMBERCODE_INSTALL_DIR:-$HOME/.local/share/embercode}" bash "$extract/scripts/install.sh"; then',
++      '  echo "embercode: update failed: the installer stopped before finishing. EmberCode was not changed or is still on the previous version. Run /update again." >&2',
++      '  exit 1',
++      'fi',
+       'helper="${EMBERCODE_HELPER_DIR:-/usr/local/libexec/embercode}"',
+       'changed=0',
+-      `FILES="$(sed -n 's/^FILES="\\(.*\\)"/\\1/p' "$tmp/scripts/install-root-helper.sh")"`,
+-      'for f in $FILES; do cmp -s "$tmp/lib/$f" "$helper/$f" || changed=1; done',
++      `FILES="$(sed -n 's/^FILES="\\(.*\\)"/\\1/p' "$extract/scripts/install-root-helper.sh")"`,
++      'for f in $FILES; do [ -f "$helper/$f" ] && cmp -s "$extract/lib/$f" "$helper/$f" || changed=1; done',
+       'if [ "$changed" = 1 ]; then',
+-      '  if ! command -v sudo >/dev/null 2>&1; then',
+-      '    echo "embercode: sudo is required to update the root helper. Run manually: sudo $tmp/scripts/install-root-helper.sh" >&2',
+-      '    exit 1',
+-      '  fi',
+-      '  askpass="$(mktemp /tmp/embercode-askpass.XXXXXX)"',
+-      `  cat > "$askpass" <<'EMBERCODE_ASKPASS'`,
+-      '#!/bin/sh',
+-      'exec 3<>/dev/tty 2>/dev/null || { echo "embercode: cannot read the sudo password: no terminal." >&2; exit 1; }',
+-      "trap 'stty echo <&3 2>/dev/null || true; echo >&3; exit 130' INT TERM",
+-      'printf "%s" "${1:-[sudo] password: }" >&3',
+-      'stty -echo <&3 2>/dev/null || true',
+-      'IFS= read -r password <&3',
+-      'status=$?',
+-      'stty echo <&3 2>/dev/null || true',
+-      'echo >&3',
+-      '[ "$status" = 0 ] && printf "%s\\n" "$password"',
+-      'exit "$status"',
+-      'EMBERCODE_ASKPASS',
+-      '  chmod 700 "$askpass"',
+-      '  if ! SUDO_ASKPASS="$askpass" sudo -A bash "$tmp/scripts/install-root-helper.sh"; then',
+-      '    echo "embercode: root helper update cancelled or failed; the previous helper is still installed." >&2',
+-      '    exit 1',
++      '  if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then',
++      '    if ! sudo -n bash "$extract/scripts/install-root-helper.sh"; then',
++      '      echo "embercode: files installed, but the root helper was not updated. Run: sudo $HOME/.local/share/embercode/scripts/install-root-helper.sh" >&2',
++      '    fi',
++      '  else',
++      '    echo "embercode: files installed, but the root helper was not updated because sudo is not cached. Run: sudo $HOME/.local/share/embercode/scripts/install-root-helper.sh" >&2',
+       '  fi',
+       'fi',
++      'echo "embercode: EmberCode v' + version + ' installed. Restart embercode to use it."',
+     ].join("\n")
+-    const result = yield* exec(["bash", "-lc", script], "10 minutes")
++    const result = yield* exec(["bash", "-lc", script], "20 minutes")
+     if (result.code !== 0)
+       return yield* Effect.fail(
+         new Error(conciseDetail(result.stderr) || conciseDetail(result.stdout) || `installer exited with code ${result.code}`),
+@@ -773,7 +867,8 @@
+         ? undefined
+         : { type: "installed" as const, version: current }
+     }
+-    if (!(yield* releaseReady(version))) {
++    const hostReady = yield* hostReleaseReady(version)
++    if (!(hostReady === undefined ? yield* releaseReady(version) : hostReady)) {
+       yield* Effect.logInfo("update check done", { action: "release-not-ready", version })
+       return undefined
+     }
+--- a/packages/tui/src/component/dialog-update.tsx
++++ b/packages/tui/src/component/dialog-update.tsx
+@@ -109,8 +109,8 @@
+               <Spinner shimmer={theme.text.base}>Checking for updates…</Spinner>
+             </Match>
+             <Match when={current.type === "available"}>
+-              <text fg={theme.text.muted}>
+-                An update is available. After installing, you'll be prompted to restart EmberCode.
++              <text fg={theme.text.muted} wrapMode="word">
++                An update is available. Installation runs automatically; restart EmberCode once when it finishes.
+               </text>
+             </Match>
+             <Match when={current.type === "installing"}>
+@@ -132,7 +132,7 @@
+               </text>
+             </Match>
+             <Match when={current.type === "failed" || current.type === "check-failed"}>
+-              <text fg={theme.text.feedback.error.base}>
++              <text fg={theme.text.feedback.error.base} wrapMode="word">
+                 {current.type === "failed" || current.type === "check-failed" ? current.message : ""}
+               </text>
+             </Match>

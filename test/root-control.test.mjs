@@ -101,6 +101,57 @@ test("the control server enforces the token and handles rotate/check", async () 
   }
 })
 
+test("the control server routes host update, version check and readiness commands", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-ctl-test-"))
+  const socketPath = path.join(dir, "guard.sock")
+  const calls = []
+  const control = await createControlServer({
+    socketPath,
+    token: "t",
+    uid: me,
+    gid: myGid,
+    user: "tester",
+    userHome: dir,
+    home: dir,
+    root: dir,
+    term: "xterm",
+    lang: "C.UTF-8",
+    xdg: "",
+    baselineHostIps: [],
+    state: { ip: null, via: "WARP" },
+    gateAvailable: false,
+    socketOwnerUid: me,
+    freshTunnel: async () => ({ ip: "198.51.100.9" }),
+    checkTunnel: async () => "198.51.100.9",
+    update: async (version) => {
+      calls.push(["update", version])
+      return { version, helperUpdated: true }
+    },
+    checkUpdate: async () => "0.5.36",
+    checkReady: async (version) => {
+      calls.push(["ready", version])
+      return version === "0.5.36"
+    }
+  })
+  try {
+    const latest = await request(socketPath, { cmd: "update-check", token: "t" })
+    assert.deepEqual(latest, { ok: true, latest: "0.5.36" })
+    const ready = await request(socketPath, { cmd: "update-ready", version: "0.5.36", token: "t" })
+    assert.deepEqual(ready, { ok: true, ready: true })
+    const notReady = await request(socketPath, { cmd: "update-ready", version: "0.5.35", token: "t" })
+    assert.deepEqual(notReady, { ok: true, ready: false })
+    const applied = await request(socketPath, { cmd: "update", version: "0.5.36", token: "t" })
+    assert.deepEqual(applied, { ok: true, version: "0.5.36", helperUpdated: true })
+    assert.deepEqual(calls, [["ready", "0.5.36"], ["ready", "0.5.35"], ["update", "0.5.36"]])
+    const badToken = await request(socketPath, { cmd: "update", version: "0.5.36", token: "wrong" })
+    assert.equal(badToken.ok, false)
+    assert.match(badToken.error, /authentication failed/)
+  } finally {
+    await new Promise((resolve) => control.server.close(resolve))
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("the control server reports VPN Gate as unavailable when openvpn is missing", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-ctl-test-"))
   const socketPath = path.join(dir, "guard.sock")

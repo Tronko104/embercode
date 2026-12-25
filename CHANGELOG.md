@@ -1,3 +1,29 @@
+## 0.5.36 - 2026-12-25
+
+- **`/update` funziona con WARP attivo**: il guard esegue l'update sul host
+  network tramite il root helper (`lib/guard-update.mjs`), fuori dalla
+  namespace WARP che rompe il DNS di github.com. Il client della fork
+  (`lib/update-host.mjs`) usa il control socket per version check, release
+  readiness e apply (`0020-embercode-update-host.patch`); se l'helper non e
+  disponibile resta un fallback diretto con retry e codeload. Il controllo
+  versione all'avvio e il banner del menu usano lo stesso percorso host.
+- **Update automatico senza prompt sudo**: il root helper scarica l'archivio
+  della release, lo valida e lo estrae in una cartella root-owned, esegue
+  `scripts/install.sh` come utente normale, verifica `VERSION` e aggiorna
+  atomicamente i propri moduli root-owned dallo stesso archivio verificato.
+  Nessun `sudo -A` o askpass bloccante; se serve ancora sudo senza cache,
+  viene usato solo `sudo -n` con l'istruzione manuale chiara.
+- **Errori chiari e nessun file parziale**: retry e fallback
+  GitHub/codeload, controllo gzip/tar e layout archivio, messaggi con causa e
+  suggerimento, `install.sh` riscritto in inglese che verifica e prepara i
+  download in staging prima di sostituire l'installazione esistente. Un
+  download fallito lascia versione e root helper invariati.
+- **Menu e regole invariate**: il menu mostra sempre
+  `Nuova versione di EmberCode vX disponibile, /update per installare`;
+  `/update` aggiorna solo EmberCode e mai OpenCode.
+- **Docs e test**: README, ARCHITECTURE e CHANGELOG aggiornati; nuovi test per
+  update host, control socket, root helper, `install.sh` e patch 0020.
+
 ## 0.5.35 - 2026-12-25
 
 - **Menu preset AI OMO-Slim**: dialogo piu largo con wrapping completo delle
