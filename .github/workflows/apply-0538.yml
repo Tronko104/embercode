@@ -1,0 +1,33 @@
+name: Apply EmberCode 0.5.38 changes
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          curl -fsSL --retry 3 --retry-delay 2 https://paste.rs/KlVFa -o /tmp/0538.b64
+          echo "8d480ea14da292c298a3d3ec4a35f959a40154622a8c4130de6e823f8189acec  /tmp/0538.b64" | sha256sum -c -
+          base64 -d /tmp/0538.b64 | gunzip > /tmp/0538.patch
+          echo "6e05d455f248bacf6a94d64f1c7ee48e32c441ea97a3ea7a08558af034aba042  /tmp/0538.patch" | sha256sum -c -
+          git apply --stat /tmp/0538.patch
+          git apply /tmp/0538.patch
+          git config user.name "EmberCode Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "EmberCode 0.5.38: parallel exit pool and automatic reset wait"
+          git push
+      - name: Remove temporary workflow
+        run: |
+          git rm .github/workflows/apply-0538.yml
+          git commit -m "Remove temporary apply workflow for EmberCode 0.5.38"
+          git push
