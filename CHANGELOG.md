@@ -1,3 +1,30 @@
+## 0.5.37 - 2026-12-25
+
+- **Probe quota reale**: `probeGatewayQuota` non dichiara piu `ok` al primo
+  evento. Legge il flusso fino al primo contenuto reale (`text` o `tool_calls`)
+  e rileva anche un errore di limite arrivato dopo chunk vuoti o di reasoning
+  (`FreeUsageLimitError`, `FreeLimitGoActiveError`, "Free usage limit reached",
+  "usage limit reached", kind `limit`). Un flusso vuoto o chiuso subito e un
+  errore transitorio, non un exit ok. Un exit che risponde limite non viene
+  piu scelto, quindi il riavvio con "continue" non rientra nello stesso loop.
+- **Ricerca exit a tre esiti**: ogni exit e classificato come limite, errore
+  transitorio (timeout, rete, lista non caricata) o riuscito. Gli errori
+  transitori non marcano l'IP come bruciato e vengono ritentati con backoff
+  (`quota-search.mjs`, retry in VPN Gate, Tor e Riseup). La lista VPN Gate
+  viene ricaricata davvero, copre fino a 400 server e ogni rotazione puo
+  riprovare i server non bruciati. Timeout del controllo egress aumentati
+  (5s per servizio, 9s complessivi, 12-20s per l'attesa del tunnel).
+- **Messaggio finale onesto**: "tutti gli IP esauriti" appare solo se ogni exit
+  effettivamente provato ha risposto limite e nessun exit e fallito per errore
+  di rete o provider non disponibile. Altrimenti il messaggio dice che alcuni
+  exit sono falliti per errori di rete e che non si puo concludere che il
+  limite copra tutti gli IP.
+- **Burn dell'IP corrente**: `guard.rotate` inoltra davvero `burnCurrent` al
+  root helper (prima leggeva l'opzione sbagliata), quindi l'IP che ha risposto
+  limite viene salvato in `burned-ips.json` e mai riproposto.
+- **Test**: nuovi test per probe streaming, tracker di esaurimento, rotazione
+  auto con errori transitori, retry lista VPN Gate e messaggi di stop.
+
 ## 0.5.36 - 2026-12-25
 
 - **`/update` funziona con WARP attivo**: il guard esegue l'update sul host

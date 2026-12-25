@@ -242,6 +242,37 @@ test("createVpnGate fetches the list once and hands out different servers", asyn
 })
 
 test("createVpnGate rejects an empty list", async () => {
-  const gate = createVpnGate({ fetchList: async () => "*vpn_servers\n" })
+  const gate = createVpnGate({ fetchList: async () => "*vpn_servers\n", sleep: async () => {} })
   await assert.rejects(() => gate.next(), /empty/)
+})
+
+test("createVpnGate retries a transient list failure with backoff and then loads the list", async () => {
+  let fetches = 0
+  const waits = []
+  const csv = [HEADER, row("1.1.1.1", 10), row("2.2.2.2", 20), FOOTER].join("\n")
+  const gate = createVpnGate({
+    fetchList: async () => {
+      fetches++
+      if (fetches < 3) throw new Error("VPN Gate list failed: HTTP 503")
+      return csv
+    },
+    sleep: async (ms) => {
+      waits.push(ms)
+    }
+  })
+  const server = await gate.next()
+  assert.equal(fetches, 3)
+  assert.equal(server.ip, "1.1.1.1")
+  assert.deepEqual(waits, [500, 1000])
+})
+
+test("createVpnGate resetUsed lets a new rotation retry servers not marked burned", async () => {
+  const csv = [HEADER, row("1.1.1.1", 10), row("2.2.2.2", 20), FOOTER].join("\n")
+  const gate = createVpnGate({ fetchList: async () => csv, sleep: async () => {} })
+  await gate.next()
+  await gate.next()
+  await assert.rejects(() => gate.next(), /no VPN Gate server left/)
+  gate.resetUsed()
+  const again = await gate.next()
+  assert.equal(again.ip, "1.1.1.1")
 })

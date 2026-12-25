@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { readLogChunk, isRegionRefusal } from "../lib/cli.mjs"
+import { readLogChunk, isRegionRefusal, quotaRecoveryMessage } from "../lib/cli.mjs"
 
 test("the watchdog restarts from offset 0 when the log is truncated", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-log-"))
@@ -30,6 +30,28 @@ test("isRegionRefusal catches a country/region refusal but not a usage limit", (
   assert.equal(isRegionRefusal("model unavailable in your region"), true)
   assert.equal(isRegionRefusal('{"error":{"message":"Free usage limit reached"}}'), false)
   assert.equal(isRegionRefusal("the session region layout changed"), false)
+})
+
+test("quotaRecoveryMessage claims all-exhausted only with the allLimited flag", () => {
+  const proven = quotaRecoveryMessage({ allLimited: true, detail: "every exit tried (25) answered the free limit" })
+  assert.match(proven.status, /all available exit IPs have reached the free limit/)
+  assert.match(proven.notify, /all exit IPs already answered the free limit/)
+
+  const mixed = quotaRecoveryMessage({ allLimited: false, detail: "2 exits answered the free limit, 3 exits failed with network errors" })
+  assert.match(mixed.status, /Some exits failed with network errors; cannot conclude that the free limit covers every IP/)
+  assert.match(mixed.notify, /the free limit is not proven for every IP/)
+  assert.doesNotMatch(mixed.status, /all available exit IPs have reached/)
+})
+
+test("the auto-recovery loop forwards burnCurrent and refuses a probe that answered limit", () => {
+  const src = fs.readFileSync("lib/guard-ctx.mjs", "utf8")
+  assert.match(src, /rotate: async \(\{ attempt, mode: requestedMode, excludeCountries, probe, burnCurrent \} = \{\}\)/)
+  assert.match(src, /burnCurrent: Boolean\(burnCurrent \?\? options\.burnCurrent\)/)
+  assert.match(src, /if \(res\.probe && res\.probe\.ok === false\)/)
+  assert.match(src, /exhausted: Boolean\(res\?\.exhausted\)/)
+  const cli = fs.readFileSync("lib/cli.mjs", "utf8")
+  assert.match(cli, /if \(rotated\?\.exhausted === true\)/)
+  assert.match(cli, /if \(rotated\.probe\?\.ok\) \{\s*found = rotated/)
 })
 
 test("createVpnGate skips servers in blocked countries", async () => {
