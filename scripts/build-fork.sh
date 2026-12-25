@@ -116,6 +116,12 @@ if [ -f "$SILENT_CONTINUE_PATCH" ] && ! grep -q "EMBERCODE_AUTO_CONTINUE" "$SRC/
   (cd "$SRC" && patch -p1 --forward < "$SILENT_CONTINUE_PATCH")
 fi
 
+PRESET_DIALOG_PATCH="$DIR/fork/patches/0019-embercode-preset-dialog.patch"
+if [ -f "$PRESET_DIALOG_PATCH" ] && ! grep -q "EmberCode: wrap the title" "$SRC/packages/tui/src/ui/dialog-select.tsx"; then
+  echo "-> applico la patch EmberCode dialogo preset (larghezza e wrapping)..." >&2
+  (cd "$SRC" && patch -p1 --forward < "$PRESET_DIALOG_PATCH")
+fi
+
 ARCH="$(uname -m)"
 case "$ARCH" in
   x86_64) BUN_ARCH="x64" ;;

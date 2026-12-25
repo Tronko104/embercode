@@ -1,3 +1,21 @@
+## 0.5.35 - 2026-12-25
+
+- **Menu preset AI OMO-Slim**: dialogo piu largo con wrapping completo delle
+  righe, nessun testo tagliato; ogni agente mostra il modello proposto e quello
+  attuale, la selezione e evidenziata e si puo cambiare il modello di un agente
+  dalla lista completa dei modelli disponibili. Navigazione con frecce, Invio
+  e Esc. Patch fork `0019-embercode-preset-dialog.patch` (solo opzione `wrap`,
+  `size` per `ui.dialog.select` e scroll della riga selezionata).
+- **Muse Ember 1.1 Free**: incluso tra i modelli gratuiti anche se esposto solo
+  dall'API Responses (`supportsResponses`), aggiunto alla lista di fallback e
+  selezionabile nel menu preset quando OpenCode lo offre. Corretto il generatore
+  AI che passava l'oggetto modello invece del suo id: ora la proposta arriva
+  davvero dal modello e non e piu tutta `Fallback choice`.
+- **Preferenza modelli**: ordine Muse Ember -> DeepSeek -> qualsiasi modello
+  disponibile; se un modello manca o fallisce si passa al successivo senza
+  errori e senza mostrare avvisi.
+- **Docs**: README e CHANGELOG aggiornati alla 0.5.35.
+
 ## 0.5.34 - 2026-12-24
 
 - **Sicurezza script**: `uninstall.sh`, `uninstall-root-helper.sh` e

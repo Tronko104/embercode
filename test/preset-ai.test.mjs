@@ -1,14 +1,18 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import http from "node:http"
 import {
   SLIM_ROLES,
+  askPresetModel,
   buildPresetCliArgs,
   buildPresetPrompt,
   fallbackPresetRoles,
   gatherBenchmarkSearch,
   hasConfiguredPreset,
+  listPresetModels,
   parseDuckDuckGo,
   parsePresetAnswer,
+  rankPresetModels,
   runPresetAi,
   stripHtml
 } from "../lib/preset-ai.mjs"
@@ -18,6 +22,9 @@ const MODELS = [
   { id: "big-pickle", name: "Big Pickle", context: 200000, reasoning: false },
   { id: "mimo-v2.6-flash-free", name: "MiMo", context: 64000, reasoning: false }
 ]
+
+const MUSE = { id: "muse-ember-1.1-free", name: "Muse Ember 1.1 Free", context: 1048576, reasoning: true, description: "free" }
+const MUSE_MODELS = [MODELS[0], MODELS[1], MUSE]
 
 const DDG = `<div class="result">
 <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fartificialanalysis.ai%2Fmodels">Artificial Analysis &amp; benchmarks</a>
@@ -101,13 +108,32 @@ test("parsePresetAnswer handles invalid output without throwing", () => {
   assert.equal(parsed.rationale, "")
 })
 
-test("fallbackPresetRoles covers every role with available models", () => {
+test("fallbackPresetRoles covers every role with available models and prefers DeepSeek", () => {
   const roles = fallbackPresetRoles(MODELS)
   for (const role of SLIM_ROLES) {
     assert.ok(roles[role].model.startsWith("opencode/"), role)
   }
-  assert.equal(roles.orchestrator.model, "opencode/big-pickle")
+  assert.equal(roles.orchestrator.model, "opencode/deepseek-v4.1-flash-free")
   assert.equal(roles.oracle.model, "opencode/deepseek-v4.1-flash-free")
+})
+
+test("fallbackPresetRoles preference order is Muse Ember, then DeepSeek, then any available", () => {
+  assert.deepEqual(rankPresetModels(MODELS).map((m) => m.id), [
+    "deepseek-v4.1-flash-free",
+    "big-pickle",
+    "mimo-v2.6-flash-free"
+  ])
+  assert.deepEqual(rankPresetModels([MODELS[2], MODELS[1], MODELS[0], MUSE]).map((m) => m.id), [
+    "muse-ember-1.1-free",
+    "deepseek-v4.1-flash-free",
+    "big-pickle",
+    "mimo-v2.6-flash-free"
+  ])
+  const withMuse = fallbackPresetRoles(MUSE_MODELS)
+  assert.equal(withMuse.orchestrator.model, "opencode/muse-ember-1.1-free")
+  assert.equal(withMuse.explorer.model, "opencode/deepseek-v4.1-flash-free")
+  const onlyOther = fallbackPresetRoles([MODELS[1], MODELS[2]])
+  assert.equal(onlyOther.orchestrator.model, "opencode/big-pickle")
 })
 
 test("hasConfiguredPreset requires an active preset with agents", () => {
@@ -155,27 +181,111 @@ test("runPresetAi searches benchmarks, asks the chosen model and completes missi
   assert.ok(result.search.results.length > 0)
 })
 
-test("runPresetAi falls back to a deterministic assignment when the model fails", async () => {
+test("runPresetAi accepts Muse Ember Free and reports the full model list", async () => {
+  const seen = []
+  const result = await runPresetAi({
+    model: "opencode/muse-ember-1.1-free",
+    models: MUSE_MODELS,
+    fetchImpl: async () => ({ ok: true, text: async () => DDG }),
+    ask: async (input) => {
+      seen.push(input.model.id)
+      return JSON.stringify({
+        orchestrator: { model: "opencode/muse-ember-1.1-free", why: "large context" },
+        oracle: { model: "opencode/muse-ember-1.1-free", why: "reasoning" },
+        explorer: { model: "opencode/deepseek-v4.1-flash-free", why: "fast" },
+        designer: { model: "opencode/muse-ember-1.1-free" },
+        fixer: { model: "opencode/deepseek-v4.1-flash-free" },
+        observer: { model: "opencode/muse-ember-1.1-free" }
+      })
+    }
+  })
+  assert.deepEqual(seen, ["muse-ember-1.1-free"])
+  assert.equal(result.ok, true)
+  assert.equal(result.model, "muse-ember-1.1-free")
+  assert.equal(result.models[0].id, "muse-ember-1.1-free")
+  assert.equal(result.models.length, MUSE_MODELS.length)
+  assert.equal(result.roles.orchestrator.model, "opencode/muse-ember-1.1-free")
+})
+
+test("runPresetAi picks the next available model without error when the requested model is missing", async () => {
+  const seen = []
+  const result = await runPresetAi({
+    model: "opencode/missing-model",
+    models: MUSE_MODELS,
+    fetchImpl: async () => ({ ok: true, text: async () => DDG }),
+    ask: async (input) => {
+      seen.push(input.model.id)
+      return JSON.stringify({
+        orchestrator: { model: "opencode/deepseek-v4.1-flash-free" },
+        oracle: { model: "opencode/deepseek-v4.1-flash-free" },
+        explorer: { model: "opencode/deepseek-v4.1-flash-free" },
+        designer: { model: "opencode/deepseek-v4.1-flash-free" },
+        fixer: { model: "opencode/deepseek-v4.1-flash-free" },
+        observer: { model: "opencode/deepseek-v4.1-flash-free" }
+      })
+    }
+  })
+  assert.deepEqual(seen, ["muse-ember-1.1-free"])
+  assert.equal(result.ok, true)
+  assert.equal(result.model, "muse-ember-1.1-free")
+  assert.equal(result.error, null)
+})
+
+test("runPresetAi silently tries DeepSeek when Muse Ember fails", async () => {
+  const seen = []
+  const result = await runPresetAi({
+    model: "opencode/muse-ember-1.1-free",
+    models: MUSE_MODELS,
+    fetchImpl: async () => ({ ok: true, text: async () => DDG }),
+    ask: async (input) => {
+      seen.push(input.model.id)
+      if (input.model.id === "muse-ember-1.1-free") throw new Error("model down")
+      return JSON.stringify({
+        orchestrator: { model: "opencode/deepseek-v4.1-flash-free" },
+        oracle: { model: "opencode/deepseek-v4.1-flash-free" },
+        explorer: { model: "opencode/deepseek-v4.1-flash-free" },
+        designer: { model: "opencode/deepseek-v4.1-flash-free" },
+        fixer: { model: "opencode/deepseek-v4.1-flash-free" },
+        observer: { model: "opencode/deepseek-v4.1-flash-free" }
+      })
+    }
+  })
+  assert.deepEqual(seen, ["muse-ember-1.1-free", "deepseek-v4.1-flash-free"])
+  assert.equal(result.ok, true)
+  assert.equal(result.model, "deepseek-v4.1-flash-free")
+  assert.equal(result.error, null)
+})
+
+test("runPresetAi falls back to a deterministic assignment when every model fails", async () => {
+  const seen = []
   const result = await runPresetAi({
     model: "opencode/big-pickle",
     models: MODELS,
     fetchImpl: async () => {
       throw new Error("offline")
     },
-    ask: async () => {
+    ask: async (input) => {
+      seen.push(input.model.id)
       throw new Error("model down")
     }
   })
+  assert.deepEqual(seen, ["big-pickle", "deepseek-v4.1-flash-free", "mimo-v2.6-flash-free"])
   assert.equal(result.ok, true)
   assert.equal(result.error, "model down")
   assert.equal(result.usedFallback.length, SLIM_ROLES.length)
-  assert.equal(result.roles.orchestrator.model, "opencode/big-pickle")
+  assert.equal(result.roles.orchestrator.model, "opencode/deepseek-v4.1-flash-free")
 })
 
-test("runPresetAi rejects an unknown model", async () => {
-  const result = await runPresetAi({ model: "opencode/nope", models: MODELS, fetchImpl: async () => ({ ok: false, text: async () => "" }) })
-  assert.equal(result.ok, false)
-  assert.match(result.error, /not available/)
+test("listPresetModels returns the complete preference-ordered model list", async () => {
+  const result = await listPresetModels({ models: [MODELS[2], MODELS[1], MODELS[0], MUSE] })
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.models.map((m) => m.id), [
+    "muse-ember-1.1-free",
+    "deepseek-v4.1-flash-free",
+    "big-pickle",
+    "mimo-v2.6-flash-free"
+  ])
+  assert.equal(result.error, null)
 })
 
 test("buildPresetCliArgs reads --model", () => {
@@ -197,4 +307,49 @@ test("preset AI UI is English, has no emoji and runs the helper with node", asyn
   }
   assert.ok(ai.includes("context: ${ctx}"))
   assert.ok(ai.includes("Reply ONLY with a valid JSON object"))
+  for (const good of [
+    "embercodePickAgentModel",
+    "embercodeListModels",
+    "listPresetModels",
+    "size:",
+    "xlarge",
+    "wrap: true",
+    "Choose model for ${role}",
+    "Up/Down move, Enter select, Esc back",
+    "AI preset preview (generator:"
+  ]) {
+    assert.ok(omo.includes(good), `missing ${good}`)
+  }
+})
+
+test("askPresetModel sends the model id string to the gateway", async () => {
+  let seenBody = null
+  const server = http.createServer((req, res) => {
+    const chunks = []
+    req.on("data", (c) => chunks.push(c))
+    req.on("end", () => {
+      seenBody = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+      res.writeHead(200, { "content-type": "text/event-stream" })
+      res.write('data: {"choices":[{"delta":{"content":"{}"}}]}\n')
+      res.end("data: [DONE]\n\n")
+    })
+  })
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const old = process.env.EMBERCODE_BASE_URL
+  process.env.EMBERCODE_BASE_URL = `http://127.0.0.1:${server.address().port}/v1`
+  try {
+    const text = await askPresetModel({
+      model: { id: "muse-ember-1.1-free", name: "Muse Ember 1.1 Free" },
+      models: [MUSE],
+      search: { results: [] },
+      now: Date.UTC(2026, 11, 25)
+    })
+    assert.equal(text, "{}")
+    assert.equal(seenBody.model, "muse-ember-1.1-free")
+    assert.equal(typeof seenBody.model, "string")
+  } finally {
+    if (old === undefined) delete process.env.EMBERCODE_BASE_URL
+    else process.env.EMBERCODE_BASE_URL = old
+    server.close()
+  }
 })

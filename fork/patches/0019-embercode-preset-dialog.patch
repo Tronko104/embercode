@@ -1,0 +1,114 @@
+--- a/packages/tui/src/ui/dialog-select.tsx
++++ b/packages/tui/src/ui/dialog-select.tsx
+@@ -116,6 +116,8 @@
+   footerOverhang?: number
+   titleWidth?: number
+   truncateTitle?: boolean | "left"
++  /** EmberCode: wrap the title and show the description on its own wrapped lines. */
++  wrap?: boolean
+   category?: string
+   disabled?: boolean
+   /** Marks the row as current besides the dialog's `current` value, for a list with more than one. */
+@@ -509,12 +511,13 @@
+     const target = scroll.getChildren()[index]
+     if (!target) return
+     const y = target.y - scroll.y
++    const rowHeight = Math.max(1, target.height ?? 1)
+     if (center) {
+       const centerOffset = Math.floor(scroll.height / 2)
+       scroll.scrollBy(y - centerOffset)
+     } else {
+-      if (y >= scroll.height) {
+-        scroll.scrollBy(y - scroll.height + 1)
++      if (y + rowHeight > scroll.height) {
++        scroll.scrollBy(y + rowHeight - scroll.height)
+       }
+       if (y < 0) {
+         scroll.scrollBy(y)
+@@ -872,6 +875,7 @@
+                       footerOverhang={option.footerOverhang}
+                       titleWidth={option.titleWidth}
+                       truncateTitle={option.truncateTitle}
++                      wrap={option.wrap}
+                       description={optionDescription(option)}
+                       active={active()}
+                       current={current()}
+@@ -945,6 +949,7 @@
+   footerOverhang?: number
+   titleWidth?: number
+   truncateTitle?: boolean | "left"
++  wrap?: boolean
+   gutter?: (color: RGBA) => JSX.Element
+   margin?: JSX.Element
+   activeBackground?: RGBA
+@@ -992,18 +997,38 @@
+           {props.gutter?.(props.current && !props.active ? theme.text.formfield.selected : text())}
+         </box>
+       </Show>
+-      <text
+-        flexGrow={1}
+-        fg={text()}
+-        attributes={props.active && !newDesigns() ? TextAttributes.BOLD : undefined}
+-        overflow="hidden"
+-        wrapMode="none"
++      <Show
++        when={props.wrap}
++        fallback={
++          <text
++            flexGrow={1}
++            fg={text()}
++            attributes={props.active && !newDesigns() ? TextAttributes.BOLD : undefined}
++            overflow="hidden"
++            wrapMode="none"
++          >
++            {props.titleView ?? formatRowTitle(props)}
++            <Show when={props.description}>
++              <span style={{ fg: secondary() }}>{" " + props.description}</span>
++            </Show>
++          </text>
++        }
+       >
+-        {props.titleView ?? formatRowTitle(props)}
+-        <Show when={props.description}>
+-          <span style={{ fg: secondary() }}>{" " + props.description}</span>
+-        </Show>
+-      </text>
++        <box flexGrow={1} flexDirection="column">
++          <text
++            fg={text()}
++            attributes={props.active && !newDesigns() ? TextAttributes.BOLD : undefined}
++            wrapMode="word"
++          >
++            {props.titleView ?? props.title}
++          </text>
++          <Show when={props.description}>
++            <text fg={secondary()} wrapMode="word">
++              {props.description}
++            </text>
++          </Show>
++        </box>
++      </Show>
+       <Show when={props.footer}>
+         <box flexShrink={0} marginRight={props.footerOverhang ? -props.footerOverhang : undefined}>
+           <text fg={props.active || !props.footerColor ? secondary() : props.footerColor}>{props.footer}</text>
+--- a/packages/tui/src/plugin/api.tsx
++++ b/packages/tui/src/plugin/api.tsx
+@@ -392,6 +392,7 @@
+           ),
+           () => done(undefined),
+         )
++        if (options.size) dialog.setSize(options.size)
+       })
+     },
+     prompt(options) {
+--- a/packages/plugin/src/tui/context.ts
++++ b/packages/plugin/src/tui/context.ts
+@@ -384,6 +384,8 @@
+ 
+ export interface DialogSelectOptions<Value> {
+   readonly title: string
++  /** Dialog width. Defaults to medium. */
++  readonly size?: DialogSize
+   readonly placeholder?: string
+   readonly options: readonly DialogSelectOption<Value>[]
+   readonly current?: Value

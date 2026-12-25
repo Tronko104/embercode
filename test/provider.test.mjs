@@ -3,8 +3,10 @@ import assert from "node:assert/strict"
 import http from "node:http"
 import {
   classifyHttpError,
+  fetchFreeModels,
   LimitError,
   ProviderError,
+  supportsResponses,
   streamChatCompletion,
   streamFallbackCompletion
 } from "../lib/provider.mjs"
@@ -135,4 +137,51 @@ test("streamFallbackCompletion accepts a plain JSON body", async () => {
   } finally {
     server.close()
   }
+})
+
+test("fetchFreeModels includes Muse Ember Free and other free Responses API models", async () => {
+  const payload = {
+    data: [
+      {
+        id: "muse-ember-1.1-free",
+        name: "Muse Ember 1.1 Free",
+        type: "chat",
+        cost: { text: { input: { price: 0 } } },
+        capabilities: { tools: { supported: true }, reasoning: { supported: true } },
+        api: { responses: { base_url: "https://opencode.ai/inference/openai/v1" } },
+        limit: { context: 1048576 }
+      },
+      {
+        id: "deepseek-v4.1-flash-free",
+        name: "DeepSeek V4.1 Flash 1214 Free",
+        type: "chat",
+        cost: { text: { input: { price: 0 } } },
+        capabilities: { tools: { supported: true }, reasoning: { supported: true } },
+        api: { "chat-completions": { base_url: "https://opencode.ai/inference/openai/v1" } },
+        limit: { context: 128000 }
+      },
+      {
+        id: "muse-ember-1.1",
+        name: "Muse Ember 1.1",
+        type: "chat",
+        cost: { text: { input: { price: 0.07 } } },
+        capabilities: { tools: { supported: true } },
+        api: { responses: {} }
+      },
+      {
+        id: "image-model",
+        name: "Image Model",
+        type: "image",
+        cost: { text: { input: { price: 0 } } },
+        capabilities: { tools: { supported: false } }
+      }
+    ]
+  }
+  const fetchImpl = async () => ({ ok: true, json: async () => payload })
+  const models = await fetchFreeModels({ baseURL: "http://example.test/v1", fetchImpl })
+  assert.deepEqual(models.map((m) => m.id), ["muse-ember-1.1-free", "deepseek-v4.1-flash-free"])
+  assert.equal(models[0].context, 1048576)
+  assert.equal(models[0].reasoning, true)
+  assert.equal(supportsResponses(payload.data[0]), true)
+  assert.equal(supportsResponses(payload.data[1]), false)
 })
