@@ -1,3 +1,31 @@
+## 0.5.38 - 2026-12-25
+
+- **Wider parallel exit search**: VPN Gate batch sizes scale 20 -> 50 -> 200
+  only while the host load allows it (`lib/load-budget.mjs`); freshly opened
+  candidates are probed with 8-16 workers and several Tor exits are probed in
+  parallel in isolated temporary namespaces. Busy hosts fall back to the
+  smaller batch/worker counts instead of lagging.
+- **Persistent reserve pool**: when a parallel round finds more than one ok
+  exit, one is used immediately and the others are saved in
+  `~/.embercode/exit-pool.json` (next to `burned-ips.json`) with the UTC day and
+  exit type. The next limit tries pooled exits before opening new tunnels and
+  drops an entry that no longer answers ok.
+- **Daily pool reset**: entries from before OpenCode's daily reset (00:00 UTC)
+  are discarded automatically.
+- **Startup background fill**: TUI and `embercode run` send a non-blocking
+  `pool-fill` request at startup, so other exits are probed in the background
+  even when the active IP already works; ok exits are added to the pool.
+- **Wait for reset instead of exiting**: when every tested exit truly answered
+  the free limit, both the TUI and `embercode run` wait for the 00:00 UTC reset
+  with a clear message and restart automatically (Ctrl+C still stops the wait).
+- **`embercode run` auto-recovery**: `run` now watches stderr for the free
+  limit, rotates the exit IP and resumes the session with `continue`, like the
+  TUI.
+- **Silent auto-continue and honest failure wording**: the automatic
+  `continue` after a limit reset stays silent (patch 0018), and the final
+  message still distinguishes "VPN Gate list unreachable" (network error) from
+  "every tested exit is exhausted" (proven free limit on every probed exit).
+
 ## 0.5.37 - 2026-12-25
 
 - **Probe quota reale**: `probeGatewayQuota` non dichiara piu `ok` al primo
