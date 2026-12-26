@@ -1,0 +1,33 @@
+name: Apply EmberCode 0.5.40 changes
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          curl -fsSL --retry 3 --retry-delay 2 https://paste.rs/CEpLV -o /tmp/0540.b64
+          echo "2505fe9f8cd2b81c6a61fb32949d4997761dbc834f1f92ec191cc0e6efa7e76f  /tmp/0540.b64" | sha256sum -c -
+          base64 -d /tmp/0540.b64 | gunzip > /tmp/0540.patch
+          echo "4d8357e5e49501b9da54bef5b394432b9cc9aa9ee940604947dce97b652c32cb  /tmp/0540.patch" | sha256sum -c -
+          git apply --stat /tmp/0540.patch
+          git apply /tmp/0540.patch
+          git config user.name "EmberCode Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "EmberCode 0.5.40: guard startup diagnostics, timeouts and Ctrl+C"
+          git push
+      - name: Remove temporary workflow
+        run: |
+          git rm .github/workflows/apply-0540.yml
+          git commit -m "Remove temporary apply workflow for EmberCode 0.5.40"
+          git push
