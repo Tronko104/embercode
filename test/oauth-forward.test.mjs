@@ -38,7 +38,7 @@ test("root helper installs and checks the OAuth forwarding modules", () => {
   const helper = fs.readFileSync("lib/root-helper.mjs", "utf8")
   assert.match(helper, /createOAuthForwarder\(\{ BIN, NS, NODE_BIN, HELPER_DIR, UID, GID \}\)/)
   assert.match(helper, /oauthForward\.closeAll\(\)/)
-  assert.match(helper, /userHome, oauthForward, update: updateRunner\.update/)
+  assert.match(helper, /userHome,\s*oauthForward,\s*update: updateRunner\.update/)
 })
 
 test("the fork build applies the OAuth loopback host-forward patch", () => {

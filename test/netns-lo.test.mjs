@@ -134,11 +134,15 @@ test("Ctrl+C semantics: helper and CLI do not duplicate or abort the running TUI
   assert.match(launcher, /if \(res\.signal === "SIGINT" \|\| res\.status === 130\) process\.exit\(130\)/)
   assert.match(launcher, /if \(res\.status === 10\) \{/)
   assert.ok(!launcher.includes('res.status !== 0) {\n    process.stderr.write(`embercode: network guard did not start'))
-  // Helper: Ctrl+C before the child aborts startup with exit 130; after that the TUI owns it.
+  // Helper: Ctrl+C before the UI is ready aborts startup with exit 130; after that the TUI owns it.
   assert.match(helper, /function fail\(message, code = 10\)/)
-  assert.match(helper, /process\.on\("SIGINT", async \(\) => \{\n  if \(child\) return/)
+  assert.match(helper, /process\.on\("SIGINT", async \(\) => \{/)
+  assert.match(helper, /if \(!child\) \{\n    await stop\(`SIGINT during guard startup/)
+  assert.match(helper, /if \(uiReady\) \{/)
+  assert.match(helper, /CLI started but the TUI has not reported ready yet/)
   assert.match(helper, /process\.on\("SIGHUP", async \(\) => \{/)
   assert.match(helper, /network guard startup interrupted/)
+  assert.match(helper, /network guard interrupted, closing the tunnel/)
   assert.match(helper, /network guard failed, not starting anything/)
   // CLI must not exit on Ctrl+C or forward a second SIGINT to the TUI.
   assert.match(cli, /process\.on\("SIGINT", \(\) => \{\}\)/)

@@ -1,3 +1,30 @@
+## 0.5.40 - 2026-12-26
+
+- **Guard startup diagnostics**: the root helper and network code write
+  timestamped lines for every startup phase (baseline, namespace, preferred
+  exit, WARP, VPN Gate, Tor, Riseup, probe, control socket, CLI, pool-fill,
+  cleanup) to `~/.embercode/logs/gateway.log`. `EMBERCODE_DEBUG=1 embercode`
+  echoes the same lines to stderr, and `embercode doctor --net` always does
+  and now also runs a real quota probe.
+- **No silent startup hang**: every startup phase has a hard timeout, the
+  quota probe has an overall timeout on top of its own fetch timeout and
+  kills its whole process group on timeout, DNS and `wgcf` calls are bounded,
+  and background pool-fill tasks are time-limited. `ip` commands use a 10s
+  timeout so Ctrl+C stays responsive.
+- **Ctrl+C during startup**: the helper aborts immediately while waiting for
+  tunnels, and after the CLI starts but before the TUI reports ready it waits
+  briefly and then terminates the CLI and cleans up. The CLI sends `ui-ready`
+  once the TUI/session has started; from then on Ctrl+C belongs to the TUI
+  (interrupt/exit as usual), and three quick Ctrl+C presses force the guard
+  to stop anyway.
+- **Pool fill starts after the session**: TUI and `embercode run` send the
+  background `pool-fill` only after the child has started, with an 8s delay
+  and unref'd timer/socket, so it never blocks startup, never shows before
+  the TUI, and never keeps the process alive. The startup fill is lighter
+  than a rotation search (up to 8 VPN Gate servers and 4 Tor circuits), and
+  guard cleanup kills any background OpenVPN/Tor probe processes and removes
+  temporary namespaces still open.
+
 ## 0.5.39 - 2026-12-26
 
 - **Fix missing root helper module**: `quota-search.mjs` was imported by

@@ -420,5 +420,5 @@ test("root network code applies load-aware batch sizes, 8-16 test workers, paral
   assert.match(installer, /load-budget\.mjs exit-pool\.mjs/)
   const rootHelper = fs.readFileSync("lib/root-helper.mjs", "utf8")
   assert.match(rootHelper, /exit-pool\.json/)
-  assert.match(rootHelper, /fillPool, exitPoolFile: EXIT_POOL_FILE/)
+  assert.match(rootHelper, /fillPool,\s*exitPoolFile: EXIT_POOL_FILE/)
 })

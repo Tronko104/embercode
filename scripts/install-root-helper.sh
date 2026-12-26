@@ -9,7 +9,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DEST_RAW="${EMBERCODE_HELPER_DIR:-/usr/local/libexec/embercode}"
-FILES="root-helper.mjs root-net.mjs root-control.mjs guard-update.mjs oauth-forward.mjs oauth-relay.mjs guard-sec.mjs warp.mjs vpngate.mjs riseup.mjs burned-cache.mjs last-egress.mjs quota-search.mjs load-budget.mjs exit-pool.mjs egress-check.mjs wgcf.mjs"
+FILES="root-helper.mjs root-net.mjs root-control.mjs guard-update.mjs oauth-forward.mjs oauth-relay.mjs guard-sec.mjs guard-log.mjs warp.mjs vpngate.mjs riseup.mjs burned-cache.mjs last-egress.mjs quota-search.mjs load-budget.mjs exit-pool.mjs egress-check.mjs wgcf.mjs"
 [ -n "$DEST_RAW" ] || { echo "Error: empty EMBERCODE_HELPER_DIR" >&2; exit 1; }
 DEST="$(realpath -m -- "$DEST_RAW" 2>/dev/null || true)"
 [ -n "$DEST" ] || { echo "Error: cannot resolve EMBERCODE_HELPER_DIR '$DEST_RAW'" >&2; exit 1; }

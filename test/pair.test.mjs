@@ -211,7 +211,7 @@ test("wrapper, launcher and root helper wire pair inside the guard", () => {
   assert.match(cli, /pairing server is running inside the guard/)
   assert.match(launcher, /if \(argv\[0\] === "pair"\) return await runGuarded\(argv\)/)
   assert.match(launcher, /embercode pair \[--remote\]/)
-  assert.match(guardCtx, /control: \(payload\) => requestControl\(payload\)/)
+  assert.match(guardCtx, /control: \(payload, opts\) => requestControl\(payload, opts\)/)
   assert.match(control, /request\.cmd === "pair-forward"/)
   assert.match(control, /isPair \? \{ ttlMs: 0 \}/)
   assert.match(net, /"netns", "pids", NS/)
