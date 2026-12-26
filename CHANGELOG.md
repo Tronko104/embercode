@@ -1,3 +1,30 @@
+## 0.5.41 - 2026-12-26
+
+- **VPN Gate exit with probe ok is no longer thrown away on an egress
+  timeout**: after the winning tunnel is moved into the main namespace, the
+  egress check is retried 3 times with a shorter timeout. If the route is up,
+  the probe just succeeded and the check still fails (timeout, echo error), the
+  exit is accepted using the IP verified before the probe; the failure is
+  logged with the echo URL and the error. A missing route or a home-IP leak is
+  still rejected. `lib/egress-check.mjs` now reports every URL it tries and
+  the error on stderr, and the guard log keeps that detail.
+- **Probe reads the real stream end and leaves a trace**: `probeGatewayQuota`
+  reads until `finish`/`[DONE]` (with a small `max_tokens`), so a
+  `FreeUsageLimitError` that arrives after the first content chunk is detected.
+  Every probe logs model, session/project id, identity headers (redacted
+  bearer), event types, text/reasoning lengths, finish reason, elapsed time,
+  `retry-after` and error body in `gateway.log`. `quota-probe.mjs` loads the
+  persisted request identity and the TUI recovery probe uses the session that
+  hit the limit, not a random one. `embercode doctor --net` prints the same
+  probe detail.
+- **Background pool-fill has its own VPN Gate chooser**: the fill no longer
+  shares the used-server list of the main rotation search, so it does not fail
+  with `no VPN Gate server left to try` after the main search used the list; it
+  resets its list and reloads once if empty, and logs list/selected counts.
+- **Rotation logs**: `gateway.log` now logs the rotate request, the pool size
+  and each pooled exit tried, accepted or failed (pooled exits are tried
+  before any new tunnel), and the selected exit.
+
 ## 0.5.40 - 2026-12-26
 
 - **Guard startup diagnostics**: the root helper and network code write
