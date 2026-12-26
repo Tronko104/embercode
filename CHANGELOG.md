@@ -1,3 +1,21 @@
+## 0.5.39 - 2026-12-26
+
+- **Fix missing root helper module**: `quota-search.mjs` was imported by
+  `root-control.mjs` but was missing from the root helper install list, so a
+  freshly installed helper crashed on startup with
+  `ERR_MODULE_NOT_FOUND` for `/usr/local/libexec/embercode/quota-search.mjs`.
+  The module is now copied and checked by the launcher and `doctor`.
+- **Complete module verification**: new tests read the root helper `FILES`
+  list, resolve every relative import of `root-helper.mjs`, `root-net.mjs`
+  and `root-control.mjs` (transitively) and assert each imported module is
+  present; `quota-probe.mjs` imports are checked in the installed app folder
+  where it runs.
+- **Root helper updates on version change**: the installer writes a `.version`
+  marker into the helper folder, `/update` and the guarded updater compare the
+  marker, all module hashes and stale modules, and always rewrite the helper
+  when anything differs. `doctor` now lists missing or invalid helper modules
+  explicitly instead of only showing the folder path.
+
 ## 0.5.38 - 2026-12-25
 
 - **Wider parallel exit search**: VPN Gate batch sizes scale 20 -> 50 -> 200

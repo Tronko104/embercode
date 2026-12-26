@@ -130,6 +130,7 @@ test("performUpdate downloads the tarball, runs install.sh, checks the version a
       fs.mkdirSync(helperDir)
       fs.writeFileSync(path.join(helperDir, "root-helper.mjs"), "helper-v2")
       fs.writeFileSync(path.join(helperDir, "root-net.mjs"), "net")
+      fs.writeFileSync(path.join(helperDir, ".version"), "0.4.3\n")
 
       const calls = []
       const run = (cmd, args, opts) => {
@@ -317,5 +318,36 @@ test("helperFiles reads the FILES list from scripts/install-root-helper.sh", () 
   assert.ok(files.includes("root-helper.mjs"))
   assert.ok(files.includes("root-net.mjs"))
   assert.ok(files.includes("guard-sec.mjs"))
+  assert.ok(files.includes("quota-search.mjs"))
   assert.deepEqual(helperFiles("/nonexistent-folder"), [])
+})
+
+test("helperNeedsUpdate also reacts to a version marker, missing module or stale module", () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "embercode-upd-marker-"))
+  try {
+    const srcRoot = path.join(work, "src")
+    fs.mkdirSync(srcRoot)
+    const src = makeSource(srcRoot, { version: "0.5.39" })
+    const helperDir = path.join(work, "helper")
+    fs.mkdirSync(helperDir)
+    fs.writeFileSync(path.join(helperDir, "root-helper.mjs"), "helper-v2")
+    fs.writeFileSync(path.join(helperDir, "root-net.mjs"), "net")
+    // Old helper without the version marker: must be refreshed.
+    assert.equal(helperNeedsUpdate(src, helperDir), true)
+    fs.writeFileSync(path.join(helperDir, ".version"), "0.5.39\n")
+    assert.equal(helperNeedsUpdate(src, helperDir), false)
+    // A new version with identical modules still forces a helper refresh.
+    fs.writeFileSync(path.join(src, "VERSION"), "0.5.40\n")
+    assert.equal(helperNeedsUpdate(src, helperDir), true)
+    fs.writeFileSync(path.join(src, "VERSION"), "0.5.39\n")
+    // A stale module left by an old version forces a helper refresh.
+    fs.writeFileSync(path.join(helperDir, "stale.mjs"), "old")
+    assert.equal(helperNeedsUpdate(src, helperDir), true)
+    fs.rmSync(path.join(helperDir, "stale.mjs"))
+    // A required module missing from the helper forces a helper refresh.
+    fs.rmSync(path.join(helperDir, "root-net.mjs"))
+    assert.equal(helperNeedsUpdate(src, helperDir), true)
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true })
+  }
 })

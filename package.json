@@ -1,6 +1,6 @@
 {
   "name": "embercode",
-  "version": "0.5.38",
+  "version": "0.5.39",
   "description": "EmberCode CLI: a fork of the official OpenCode TUI with a built-in WireGuard/VPN Gate network guard, IP rotation and the EmberCode free gateway.",
   "type": "module",
   "private": false,

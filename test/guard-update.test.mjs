@@ -193,6 +193,8 @@ test("runGuardUpdate downloads on the host, installs as the user and updates the
     assert.equal(fs.readFileSync(path.join(helperDir, "root-helper.mjs"), "utf8"), "helper-v2")
     assert.equal(fs.readFileSync(path.join(helperDir, "guard-update.mjs"), "utf8"), "guard-v2")
     assert.equal(fs.existsSync(path.join(helperDir, "stale.mjs")), false)
+    assert.equal(fs.readFileSync(path.join(helperDir, ".version"), "utf8").trim(), "0.5.36")
+    assert.ok(result.helperFiles.includes(".version"))
     assert.equal(fs.readdirSync(work).filter((name) => name.startsWith("embercode-update-")).length, 0)
 
     // A missing network leaves the old version and the root helper untouched.
