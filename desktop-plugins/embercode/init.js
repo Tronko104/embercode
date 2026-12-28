@@ -578,7 +578,7 @@ module.exports = plugin.defineWindow((ctx) => {
                 const models = [
                     ["DeepSeek V4.1 Flash 1214 Free", 100],
                     ["Muse Ember 1.1 Free", 84],
-                    ["DeepSeek V4.1 Flash 1214 (limited capacity)", 68],
+                    ["DeepSeek V4.1 Flash 1214 (limited capa…", 68],
                     ["Particle-1 (FreePi)", 9],
                 ];
                 models.forEach(([name, pct], i) => {
