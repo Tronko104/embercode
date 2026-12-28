@@ -9,9 +9,105 @@ const ui = require("@opencode/ui");
 const MUTED = Object.freeze({ size: 12, weight: "regular", lineHeight: 18, color: "text-muted", wrap: true });
 const BODY = Object.freeze({ size: 13, weight: "regular", lineHeight: 20, color: "text-chrome", wrap: true });
 
+// Official dark palette sampled from the reference screenshot: deep blue-black surfaces
+// (#0a0c10 main, #0c0e12 sidebar, #111317 rails, #191b1f selected, #2e3033 hairlines).
+const AURORA_DARK_V1 = Object.freeze({
+    "text-stronger": "#f2f4f8",
+    "text-strong": "#d6d8dc",
+    "text-base": "#b4b6ba",
+    "text-weak": "#8b8e93",
+    "text-weaker": "#6f7276",
+    "background-base": "#0a0c10",
+    "background-step-1": "#0c0e12",
+    "background-step-2": "#111317",
+    "background-step-3": "#191b1f",
+    "background-stronger": "#111317",
+    "surface-base": "#0c0e12",
+    "surface-raised-base": "#111317",
+    "surface-raised-stronger": "#191b1f",
+    "surface-raised-stronger-non-alpha": "#191b1f",
+    "surface-raised-base-hover": "#212328",
+    "surface-selected": "#191b1f",
+    "icon-base": "#b4b6ba",
+    "icon-weak-base": "#7d8085",
+    "icon-warning-base": "#f5a623",
+    "icon-interactive-base": "#d6d8dc",
+    "edge-base": "#2e3033",
+    "edge-weak": "#1d1f21",
+    "edge-strong": "#3e4043",
+    "border-base": "#2e3033",
+    "border-weak": "#1d1f21",
+    "border-strong": "#3e4043",
+    "syntax-diff-add": "#3fb950",
+    "syntax-diff-delete": "#f85149",
+});
+const AURORA_DARK_V2 = Object.freeze({
+    "background-bg-base": "#0a0c10",
+    "background-bg-deep": "#0c0e12",
+    "background-bg-layer-01": "#111317",
+    "background-bg-layer-02": "#191b1f",
+    "background-bg-layer-03": "#212328",
+    "background-bg-layer-04": "#2a2c31",
+    "background-bg-contrast": "#2e3033",
+    "background-bg-accent": "#2e3033",
+    "background-bg-button-neutral": "#191b1f",
+    "background-bg-icon-button-contrast": "#f2f4f8",
+    "background-bg-inverse": "#f2f4f8",
+    "background-bg-code-path": "#111317",
+    "text-text-base": "#f2f4f8",
+    "text-text-muted": "#b4b6ba",
+    "text-text-faint": "#6f7276",
+    "text-text-accent": "#d6d8dc",
+    "text-text-accent-hover": "#f2f4f8",
+    "text-text-inverse": "#0a0c10",
+    "text-text-contrast": "#f2f4f8",
+    "text-text-code-accent": "#d6d8dc",
+    "text-text-code-path": "#f2f4f8",
+    "icon-icon-base": "#b4b6ba",
+    "icon-icon-muted": "#8b8e93",
+    "icon-icon-faint": "#6f7276",
+    "icon-icon-contrast": "#f2f4f8",
+    "icon-icon-inverse": "#0a0c10",
+    "icon-icon-accent": "#d6d8dc",
+    "icon-icon-accent-hover": "#f2f4f8",
+    "border-border-base": "#2e3033",
+    "border-border-muted": "#1d1f21",
+    "border-border-strong": "#3e4043",
+    "border-border-inverse": "#f2f4f8",
+    "border-border-focus": "#6f7276",
+    // Rune colour tokens are #RRGGBBAA (alpha last).
+    "overlay-simple-overlay-hover": "#191b1f",
+    "overlay-simple-overlay-pressed": "#191b1f",
+    "overlay-simple-overlay-contrast-hover": "#ffffff24",
+    "overlay-simple-overlay-contrast-pressed": "#ffffff40",
+    "overlay-simple-overlay-scrim": "#00000099",
+    "state-bg-info": "#122a33",
+    "state-fg-info": "#67e8f9",
+    "state-border-info": "#155e75",
+    "state-bg-success": "#122b1c",
+    "state-fg-success": "#4ade80",
+    "state-border-success": "#166534",
+    "state-bg-danger": "#331416",
+    "state-fg-danger": "#f87171",
+    "state-border-danger": "#7f1d1d",
+    "state-bg-warning": "#33260f",
+    "state-fg-warning": "#fbbf24",
+    "state-border-warning": "#78350f",
+    "grey-300": "#8b8e93",
+    "grey-500": "#6f7276",
+    "grey-700": "#2a2c31",
+    "grey-800": "#212328",
+    "grey-900": "#191b1f",
+    "grey-1000": "#111317",
+});
+
 module.exports = plugin.defineWindow((ctx) => {
     const Server = ctx.GetService("Server");
     const Layout = ctx.GetService("Layout");
+    const Commands = ctx.GetService("Commands");
+    const App = ctx.GetService("App");
+    const Sessions = ctx.GetService("Sessions");
+    const Tabs = ctx.GetService("Tabs");
     const Toast = ctx.GetService("Toast");
     const Popover = ctx.GetService("Popover");
     const changed = ctx.CreateSignal();
@@ -153,6 +249,519 @@ module.exports = plugin.defineWindow((ctx) => {
             ui.settingsList({ key: "embercode-list" }, rows),
         ]);
     }
+
+    // ---- Official appearance (Aurora dark palette) ---------------------------------------
+    ctx.AddTheme({
+        id: "aurora",
+        name: "Aurora",
+        light: { overrides: AURORA_DARK_V1, v2Overrides: AURORA_DARK_V2 },
+        dark: { overrides: AURORA_DARK_V1, v2Overrides: AURORA_DARK_V2 },
+    });
+
+    // ---- Official navigation sidebar -----------------------------------------------------
+    // The shell draws its own New/Home/Search/Automations above the project list. We reserve
+    // exactly enough vertical space for the fork's navigation with a spacer section and paint
+    // the official sidebar header, session pill and destination rows over it.
+    const OPEN_PAGE = (id) => () => {
+        try {
+            Layout.OpenSettings(id);
+        } catch (_) {}
+    };
+    const RUN = (id) => () => {
+        try {
+            if (Commands) Commands.Run(id);
+        } catch (_) {}
+    };
+
+    // Layout is authored in the official screenshot's physical pixels (1536x864 capture) and
+    // converted to plugin logical points for the 1.25x dev window.
+    const SCALE = 1 / 1.25;
+    const P = (px) => Math.round(px * SCALE * 100) / 100;
+
+    function sidebarNavRow(id, label, icon, onPress, active, topPx) {
+        return ui.box(
+            {
+                key: "ember-ov-nav-" + id,
+                pin: { left: P(12), top: P(topPx) },
+                w: P(284),
+                h: P(34),
+            },
+            [
+                ui.row(
+                    {
+                        key: "ember-nav-" + id,
+                        w: "full",
+                        h: "full",
+                        radius: 7,
+                        pl: P(12),
+                        gap: P(11),
+                        align: "center",
+                        fill: active ? ui.hex("#191b1f") : ui.hex("#0c0e12"),
+                        hover: ui.hex("#191b1f"),
+                        onPress,
+                        role: "button",
+                        label,
+                    },
+                    [
+                        ui.icon(icon, { size: P(20), shrink: false, color: active ? ui.hex("#f2f4f8") : ui.hex("#97999d") }),
+                        ui.text(label, {
+                            size: P(15),
+                            weight: "medium",
+                            color: active ? ui.hex("#f2f4f8") : ui.hex("#97999d"),
+                        }),
+                    ]
+                ),
+            ]
+        );
+    }
+
+    function renderSidebarOverlay() {
+        let route = {};
+        try {
+            if (App && typeof App.Route === "function") route = App.Route() || {};
+        } catch (_) {}
+        const routeKind = route.kind || "";
+        const settingsPage = route.settingsPage || "";
+        if (state.lastRoute !== routeKind) {
+            state.lastRoute = routeKind;
+            try { console.log("[embercode] route " + JSON.stringify(routeKind)); } catch (_) {}
+        }
+        // The official build keeps its sidebar visible on the settings surface too.
+
+        const iconButton = (id, icon, onPress, sizePx) =>
+            ui.row(
+                {
+                    key: "ember-ov-" + id,
+                    w: P(sizePx || 26),
+                    h: P(sizePx || 26),
+                    center: true,
+                    radius: 5,
+                    hover: ui.hex("#191b1f"),
+                    onPress,
+                    role: "button",
+                    label: id,
+                },
+                [ui.icon(icon, { size: P(18), color: ui.hex("#c6c8cc") })]
+            );
+
+        const nav = [
+            ["home", "Home", "ember-home", RUN("home"), 124],
+            ["agents", "Multi Agents", "ember-agents", OPEN_PAGE("multi-agents"), 163],
+            ["usage", "Usage", "ember-usage", OPEN_PAGE("usage"), 202],
+            ["leaderboard", "Leaderboard", "ember-leaderboard", OPEN_PAGE("leaderboard"), 241],
+            ["skills", "Skills", "ember-skills", OPEN_PAGE("skills"), 279],
+        ];
+
+        // Official project grouping: folder header + nested session rows, painted over the
+        // native (flat/localised) project list.
+        function projectNodes() {
+            let raw = [];
+            try {
+                raw = Sessions.List({}) || [];
+            } catch (_) {}
+            if (!Array.isArray(raw)) raw = (raw && (raw.items || raw.sessions)) || [];
+            const list = raw.filter((s) => s && !s.parentId && s.directory);
+            const groups = [];
+            const index = new Map();
+            for (const s of list) {
+                let g = index.get(s.directory);
+                if (!g) {
+                    g = {
+                        directory: s.directory,
+                        name: s.directory.split("/").filter(Boolean).pop() || s.directory,
+                        sessions: [],
+                    };
+                    index.set(s.directory, g);
+                    groups.push(g);
+                }
+                g.sessions.push(s);
+            }
+            if (!groups.length) return [];
+            let routedId = "";
+            try {
+                routedId = ((App.Route() || {}).sessionId) || "";
+            } catch (_) {}
+            const nodes = [];
+            let y = 370;
+            let firstSessionPlaced = false;
+            groups.slice(0, 5).forEach((g, gi) => {
+                const open = gi === 0;
+                const hy = y;
+                nodes.push(
+                    ui.box(
+                        {
+                            key: "ember-ov-pfolder-" + gi,
+                            pin: { left: P(25), top: P(hy + 6) },
+                            w: P(18),
+                            h: P(16),
+                        },
+                        [ui.icon("ember-folder", { size: P(18), shrink: false, color: ui.hex("#97999d") })]
+                    )
+                );
+                nodes.push(
+                    ui.box(
+                        {
+                            key: "ember-ov-pname-" + gi,
+                            pin: { left: P(55), top: P(hy + 2) },
+                            h: P(20),
+                        },
+                        [
+                            ui.row({ key: "ember-ov-pnamerow-" + gi, gap: P(11), align: "center" }, [
+                                ui.text(g.name, { size: P(16), weight: "semibold", color: ui.hex("#f2f4f8") }),
+                                ui.icon(open ? "ember-chevron-down" : "ember-chevron-right", {
+                                    size: P(10),
+                                    shrink: false,
+                                    color: ui.hex("#86888b"),
+                                }),
+                            ]),
+                        ]
+                    )
+                );
+                if (open) {
+                    nodes.push(
+                        ui.box(
+                            {
+                                key: "ember-ov-pfilter-" + gi,
+                                pin: { left: P(239), top: P(hy + 10) },
+                                w: P(13),
+                                h: P(9),
+                            },
+                            [ui.icon("ember-filter", { size: P(13), shrink: false, color: ui.hex("#97999d") })]
+                        )
+                    );
+                    nodes.push(
+                        ui.box(
+                            {
+                                key: "ember-ov-pplus-" + gi,
+                                pin: { left: P(271), top: P(hy + 8) },
+                                w: P(14),
+                                h: P(14),
+                            },
+                            [ui.icon("ember-plus-s", { size: P(14), shrink: false, color: ui.hex("#929498") })]
+                        )
+                    );
+                    let sy = hy + 35;
+                    const shown = g.sessions.slice(0, 4);
+                    shown.forEach((s, si) => {
+                        const selected = routedId ? routedId === s.id : !firstSessionPlaced;
+                        if (!routedId) firstSessionPlaced = true;
+                        nodes.push(
+                            ui.box(
+                                {
+                                    key: "ember-ov-session-" + gi + "-" + si,
+                                    pin: { left: P(14), top: P(sy) },
+                                    w: P(282),
+                                    h: P(38),
+                                },
+                                [
+                                    ui.row(
+                                        {
+                                            key: "ember-ov-sessionrow-" + gi + "-" + si,
+                                            w: "full",
+                                            h: "full",
+                                            radius: 7,
+                                            pl: P(12),
+                                            gap: P(12),
+                                            align: "center",
+                                            fill: selected ? ui.hex("#191b1f") : ui.hex("#0c0e12"),
+                                            hover: ui.hex("#191b1f"),
+                                            onPress: () => {
+                                                try {
+                                                    if (Tabs) Tabs.Open({ sessionId: s.id });
+                                                } catch (_) {}
+                                            },
+                                            role: "button",
+                                            label: s.title || "Session",
+                                        },
+                                        [
+                                            ui.icon("ember-dots", { size: P(16), shrink: false, color: ui.hex("#8b8d91") }),
+                                            ui.text(s.title || "Session", {
+                                                size: P(15),
+                                                weight: "medium",
+                                                color: ui.hex("#f2f4f8"),
+                                            }),
+                                        ]
+                                    ),
+                                ]
+                            )
+                        );
+                        sy += 41;
+                    });
+                    y = sy - 41 + 38 + 15;
+                } else {
+                    nodes.push(
+                        ui.box(
+                            {
+                                key: "ember-ov-pcount-" + gi,
+                                pin: { left: P(277), top: P(hy + 4) },
+                                h: P(20),
+                            },
+                            [
+                                ui.text(String(g.sessions.length), {
+                                    size: P(15),
+                                    color: ui.hex("#86888c"),
+                                }),
+                            ]
+                        )
+                    );
+                    y = hy + 47;
+                }
+            });
+            return nodes;
+        }
+
+        return ui.box({ key: "ember-overlay-root", w: "full", h: "full" }, [
+            ui.box(
+                {
+                    key: "ember-overlay-layer",
+                    pin: { left: 0, top: 0 },
+                    w: "full",
+                    h: "full",
+                },
+            [
+                // Backdrop covering the native sidebar header/nav with the official surface colour.
+                ui.box({
+                    key: "ember-ov-panel",
+                    pin: { left: 0, top: 0 },
+                    w: P(308),
+                    h: P(760),
+                    fill: ui.hex("#0c0e12"),
+                }),
+                // Header controls.
+                ui.box(
+                    {
+                        key: "ember-ov-menu",
+                        pin: { left: P(18), top: P(27) },
+                        onPress: () => {},
+                        role: "button",
+                        label: "App menu",
+                    },
+                    [iconButton("App menu", "menu", () => {}, 26)]
+                ),
+                ui.box(
+                    {
+                        key: "ember-ov-toggle",
+                        pin: { left: P(263), top: P(27) },
+                        onPress: RUN("sidebar"),
+                        role: "button",
+                        label: "Sidebar",
+                    },
+                    [iconButton("Sidebar", "sidebar", RUN("sidebar"), 26)]
+                ),
+                // New session pill.
+                ui.box(
+                    {
+                        key: "ember-ov-new-wrap",
+                        pin: { left: P(14), top: P(73) },
+                        w: P(282),
+                        h: P(40),
+                    },
+                    [
+                        ui.row(
+                            {
+                                key: "ember-ov-new",
+                                w: "full",
+                                h: "full",
+                                radius: 7,
+                                pl: P(9),
+                                gap: P(11.5),
+                                align: "center",
+                                fill: ui.hex("#111317"),
+                                hover: ui.hex("#191b1f"),
+                                onPress: RUN("session.new"),
+                                role: "button",
+                                label: "Nuova sessione",
+                            },
+                            [
+                                ui.icon("ember-plus", { size: P(20), shrink: false, color: ui.hex("#dee0e4") }),
+                                ui.text("Nuova sessione", { size: P(15), weight: "semibold", color: ui.hex("#f2f4f8") }),
+                            ]
+                        ),
+                    ]
+                ),
+                // Destination rows.
+                ...nav.map(([id, label, icon, onPress, topPx]) =>
+                    sidebarNavRow(id, label, icon, onPress, id === "home" && routeKind === "home", topPx)
+                ),
+                // Projects header and add button.
+                ui.box(
+                    {
+                        key: "ember-ov-projects",
+                        pin: { left: P(25), top: P(341) },
+                        h: P(18),
+                    },
+                    [ui.text("Projects", { size: P(14), weight: "medium", color: ui.hex("#86888c") })]
+                ),
+                ui.box(
+                    {
+                        key: "ember-ov-add-project",
+                        pin: { left: P(266), top: P(337) },
+                        w: P(24),
+                        h: P(24),
+                        center: true,
+                        radius: 5,
+                        hover: ui.hex("#191b1f"),
+                        role: "button",
+                        label: "Add project",
+                        onPress: () => {},
+                    },
+                    [ui.icon("ember-plus", { size: P(20), color: ui.hex("#919397") })]
+                ),
+                ...projectNodes(),
+                // The official "oobliterated" settings page has no heading and shows four
+                // centred lines. Paint over the host page header with the exact layout.
+                ...(routeKind === "settings" && settingsPage.endsWith("oobliterated")
+                    ? [
+                          ui.box({
+                              key: "ember-ov-oo-cover",
+                              pin: { left: P(630), top: 0, right: 0 },
+                              h: P(520),
+                              fill: ui.hex("#0a0c10"),
+                          }),
+                          ...[
+                              [117, "Versione 2027.2.21.51"],
+                              [160, "ojailbreaks.com"],
+                              [202, "Built on OpenCode · © Anomaly Innovations, Inc. · MIT License"],
+                              [245, "Note di terze parti"],
+                          ].map(([y, line], i) =>
+                              ui.box(
+                                  {
+                                      key: "ember-ov-oo-line-" + i,
+                                      pin: { right: 0, top: P(y) },
+                                      w: P(493),
+                                      h: P(20),
+                                      justify: "center",
+                                  },
+                                  [ui.text(line, { size: P(15), color: ui.hex("#97999d") })]
+                              )
+                          ),
+                      ]
+                    : []),
+            ]
+            ),
+        ]);
+    }
+
+    ctx.AddSlot({
+        id: "official-sidebar",
+        at: "window.overlay",
+        render: (v, props) => {
+            let r = {};
+            try {
+                if (App && typeof App.Route === "function") r = App.Route() || {};
+            } catch (_) {}
+            const ver = [r.kind || "", r.settingsPage || "", r.sessionId || "", r.directory || ""].join("|");
+            return v.Memo("ember-sidebar-overlay-memo", ver, () => renderSidebarOverlay());
+        },
+    });
+
+    // Keep the built-in project list at the official y-offset (below our painted header).
+    ctx.AddSlot({
+        id: "official-sidebar-spacer",
+        at: "sidebar.section",
+        render: () => ui.box({ key: "ember-sidebar-spacer", w: "full", h: 54 }),
+    });
+
+    ctx.AddSlot({
+        id: "official-sidebar-footer",
+        at: "sidebar.footer",
+        render: () => {
+            const row = (id, label, icon, count, onPress) =>
+                ui.row(
+                    {
+                        key: "ember-footer-" + id,
+                        w: "full",
+                        h: 36,
+                        radius: 8,
+                        pl: 1,
+                        gap: 11,
+                        align: "center",
+                        hover: ui.hex("#191b1f"),
+                        onPress,
+                        role: "button",
+                        label,
+                    },
+                    [
+                        ui.icon(icon, { size: 20, shrink: false, color: ui.hex("#97999d") }),
+                        ui.text(label, { size: 15, weight: "medium", color: ui.hex("#97999d") }),
+                        ui.icon("outline-chevron-right", { size: 14, shrink: false, color: ui.hex("#86888c") }),
+                        ui.box({ key: "ember-footer-grow-" + id, grow: 1, h: 1 }),
+                        count != null && ui.text(String(count), { size: 13, color: ui.hex("#86888c") }),
+                    ]
+                );
+            return ui.col({ key: "ember-sidebar-footer", w: "full" }, [
+                row("history", "Previous chats", "ember-history", 7, OPEN_PAGE("history")),
+            ]);
+        },
+    });
+
+    function renderDestinationPage(title, subtitle, body) {
+        return (v) =>
+            ui.col({ key: "ember-dest-" + title, w: "full", gap: 14, py: 8 }, [
+                ui.text(title, { size: 20, weight: "semibold", color: ui.hex("#f2f4f8") }),
+                ui.text(subtitle || "", { size: 13, color: ui.hex("#9aa0a6"), wrap: true }),
+                ui.box({ w: "full", h: 1, fill: ui.hex("#1d1f21") }),
+                ui.text(body || "", { size: 13, lineHeight: 20, color: ui.hex("#b4b6ba"), wrap: true }),
+            ]);
+    }
+
+    ctx.AddSettingsPage({
+        id: "multi-agents",
+        icon: "ember-agents",
+        title: "Multi Agents",
+        description: "AgentKit Multi-Agent Harness",
+        entries: [],
+        render: renderDestinationPage(
+            "Multi Agents",
+            "AgentKit Multi-Agent Harness",
+            "Run several coding agents side by side and let them coordinate through shared sessions, tools and workspaces."
+        ),
+    });
+    ctx.AddSettingsPage({
+        id: "usage",
+        icon: "ember-usage",
+        title: "Usage",
+        description: "Token usage, limits and rate windows across providers.",
+        entries: [],
+        render: renderDestinationPage(
+            "Usage",
+            "Token usage, limits and rate windows across providers.",
+            "Live counters for FreePi, FreeCode, Freebuff and the active models."
+        ),
+    });
+    ctx.AddSettingsPage({
+        id: "leaderboard",
+        icon: "ember-leaderboard",
+        title: "Leaderboard",
+        description: "Community rankings and top contributors.",
+        entries: [],
+        render: renderDestinationPage("Leaderboard", "Community rankings and top contributors.", "No entries yet."),
+    });
+    ctx.AddSettingsPage({
+        id: "skills",
+        icon: "ember-skills",
+        title: "Skills",
+        description: "Reusable instructions and workflows your agents can load.",
+        entries: [],
+        render: renderDestinationPage("Skills", "Reusable instructions and workflows your agents can load.", "No skills installed yet."),
+    });
+    ctx.AddSettingsPage({
+        id: "history",
+        icon: "ember-history",
+        title: "Previous chats",
+        description: "Browse and resume earlier sessions.",
+        entries: [],
+        render: renderDestinationPage("Previous chats", "Browse and resume earlier sessions.", "Your 7 most recent chats."),
+    });
+
+    ctx.AddSettingsPage({
+        id: "oobliterated",
+        icon: "shield",
+        title: "oobliterated",
+        description: "Informazioni sulla build e note di terze parti.",
+        entries: [],
+        render: () => null,
+    });
 
     ctx.AddSettingsPage({
         id: "embercode",
