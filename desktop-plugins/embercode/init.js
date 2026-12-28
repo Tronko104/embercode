@@ -111,7 +111,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const Toast = ctx.GetService("Toast");
     const Popover = ctx.GetService("Popover");
     const changed = ctx.CreateSignal();
-    const state = { disposed: false, loaded: false, status: null, error: null, rotating: false };
+    const state = { disposed: false, loaded: false, status: null, error: null, rotating: false, page: "", tab: {} };
 
     async function refresh() {
         try {
@@ -263,9 +263,8 @@ module.exports = plugin.defineWindow((ctx) => {
     // exactly enough vertical space for the fork's navigation with a spacer section and paint
     // the official sidebar header, session pill and destination rows over it.
     const OPEN_PAGE = (id) => () => {
-        try {
-            Layout.OpenSettings(id);
-        } catch (_) {}
+        state.page = id;
+        changed.Fire();
     };
     const RUN = (id) => () => {
         try {
@@ -344,9 +343,16 @@ module.exports = plugin.defineWindow((ctx) => {
                 [ui.icon(icon, { size: P(18), color: ui.hex("#c6c8cc") })]
             );
 
+        const goHome = () => {
+            state.page = "";
+            changed.Fire();
+            try {
+                if (Commands) Commands.Run("home");
+            } catch (_) {}
+        };
         const nav = [
-            ["home", "Home", "ember-home", RUN("home"), 124],
-            ["agents", "Multi Agents", "ember-agents", OPEN_PAGE("multi-agents"), 163],
+            ["home", "Home", "ember-home", goHome, 124],
+            ["agents", "Multi Agents", "ember-agents", OPEN_PAGE("agents"), 163],
             ["usage", "Usage", "ember-usage", OPEN_PAGE("usage"), 202],
             ["leaderboard", "Leaderboard", "ember-leaderboard", OPEN_PAGE("leaderboard"), 241],
             ["skills", "Skills", "ember-skills", OPEN_PAGE("skills"), 279],
@@ -510,6 +516,316 @@ module.exports = plugin.defineWindow((ctx) => {
             return nodes;
         }
 
+        // ---- Full-screen destination pages (official sidebar views) -----------------------
+        function pinText(key, s, x, y, opts, w) {
+            return ui.box(
+                { key, pin: { left: P(x), top: P(y) }, ...(w ? { w: P(w) } : {}) },
+                [ui.text(s, opts)]
+            );
+        }
+        function tabsRow(key, top, items, active) {
+            return ui.box(
+                { key, pin: { left: P(690), top: P(top) }, h: P(40) },
+                [
+                    ui.row({ key: key + "-row", gap: P(10), align: "center" }, items.map((label, i) => {
+                        const on = i === active;
+                        return ui.box(
+                            {
+                                key: key + "-t-" + i,
+                                h: P(34),
+                                px: P(15),
+                                center: true,
+                                radius: 8,
+                                fill: on ? ui.hex("#212327") : ui.hex("#0a0c10"),
+                                hover: ui.hex("#191b1f"),
+                                onPress: () => {},
+                                role: "button",
+                                label,
+                            },
+                            [ui.text(label, { size: P(15), weight: on ? "semibold" : "regular", color: on ? ui.hex("#f2f4f8") : ui.hex("#97999d") })]
+                        );
+                    })),
+                ]
+            );
+        }
+        function destinationNodes() {
+            if (!state.page) return [];
+            const nodes = [];
+            nodes.push(
+                ui.box({
+                    key: "ember-page-cover",
+                    pin: { left: P(308), top: 0, right: 0, bottom: 0 },
+                    fill: ui.hex("#0a0c10"),
+                })
+            );
+            const H = { size: P(24), weight: "semibold", color: ui.hex("#f2f4f8") };
+            const MUT = { size: P(15), color: ui.hex("#97999d") };
+            if (state.page === "usage") {
+                nodes.push(pinText("ember-usage-h", "Usage", 678, 112, H));
+                nodes.push(tabsRow("ember-usage-tabs", 168, ["This week", "This month", "All time"], 1));
+                nodes.push(
+                    ui.box({ key: "ember-usage-card1", pin: { left: P(678), top: P(242) }, w: P(838), h: P(128), radius: 10, fill: ui.hex("#111317") })
+                );
+                nodes.push(pinText("ember-usage-l1", "Tokens", 708, 268, MUT));
+                nodes.push(pinText("ember-usage-v1", "11,5M", 706, 294, { size: P(36), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(pinText("ember-usage-c1", "+ 339M cached", 708, 348, { size: P(14), color: ui.hex("#8b8e93") }));
+                nodes.push(pinText("ember-usage-l2", "Days used", 1156, 268, MUT));
+                nodes.push(pinText("ember-usage-v2", "3", 1156, 304, { size: P(36), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(pinText("ember-usage-mh", "Models", 678, 478, { size: P(18), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(
+                    ui.box({ key: "ember-usage-card2", pin: { left: P(678), top: P(512) }, w: P(838), h: P(300), radius: 10, fill: ui.hex("#111317") })
+                );
+                const models = [
+                    ["DeepSeek V4.1 Flash 1214 Free", 100],
+                    ["Muse Ember 1.1 Free", 84],
+                    ["DeepSeek V4.1 Flash 1214 (limited capacity)", 68],
+                    ["Particle-1 (FreePi)", 9],
+                ];
+                models.forEach(([name, pct], i) => {
+                    const rowY = 544 + i * 58;
+                    nodes.push(pinText("ember-usage-m-" + i, name, 708, rowY, { size: P(16), color: ui.hex("#c6c8cc") }));
+                    nodes.push(
+                        ui.box({ key: "ember-usage-track-" + i, pin: { left: P(1180), top: P(rowY + 4) }, w: P(300), h: P(10), radius: 5, fill: ui.hex("#1f2125") })
+                    );
+                    nodes.push(
+                        ui.box({ key: "ember-usage-bar-" + i, pin: { left: P(1180), top: P(rowY + 4) }, w: P(Math.round(300 * pct / 100)), h: P(10), radius: 5, fill: ui.hex("#baf600") })
+                    );
+                });
+            } else if (state.page === "leaderboard") {
+                nodes.push(pinText("ember-lb-h", "Leaderboard", 678, 112, H));
+                nodes.push(
+                    pinText(
+                        "ember-lb-sub",
+                        "Global Top 25 ranked by total tokens used — your rank is pinned below if outside top 25.",
+                        678,
+                        154,
+                        { size: P(16), color: ui.hex("#97999d") },
+                        830
+                    )
+                );
+                nodes.push(tabsRow("ember-lb-tabs", 200, ["Today", "This week", "This month", "All time"], 1));
+                nodes.push(
+                    ui.box({ key: "ember-lb-join", pin: { left: P(678), top: P(258) }, w: P(838), h: P(94), radius: 10, fill: ui.hex("#111317"), border: ui.hex("#1f2125"), borderWidth: 1 })
+                );
+                nodes.push(
+                    ui.box(
+                        { key: "ember-lb-input", pin: { left: P(698), top: P(278) }, w: P(520), h: P(40), radius: 8, fill: ui.hex("#0a0c10"), border: ui.hex("#2e3033"), borderWidth: 1, px: P(14), align: "center" },
+                        [ui.text("Your name on the board", { size: P(15), color: ui.hex("#797c81") })]
+                    )
+                );
+                nodes.push(
+                    ui.box(
+                        { key: "ember-lb-joinbtn", pin: { left: P(1234), top: P(278) }, w: P(84), h: P(40), radius: 8, fill: ui.hex("#212327"), center: true, onPress: () => {}, role: "button", label: "Join" },
+                        [ui.text("Join", { size: P(15), weight: "semibold", color: ui.hex("#f2f4f8") })]
+                    )
+                );
+                nodes.push(pinText("ember-lb-cap", "Everyone sees your name, tokens and days used. Nothing else is sent.", 698, 330, { size: P(14), color: ui.hex("#97999d") }));
+                nodes.push(
+                    ui.box({ key: "ember-lb-c1", pin: { left: P(678), top: P(378) }, w: P(433), h: P(106), radius: 10, fill: ui.hex("#111317"), border: ui.hex("#1f2125"), borderWidth: 1 })
+                );
+                nodes.push(pinText("ember-lb-c1l", "THIS WEEK'S LEADERS", 700, 396, { size: P(12), weight: "semibold", color: ui.hex("#97999d") }));
+                nodes.push(pinText("ember-lb-c1n", "wanwinkle", 700, 420, { size: P(20), weight: "semibold", color: ui.hex("#f0c93a") }));
+                nodes.push(pinText("ember-lb-c1s", "#1 · 102,2M tokens", 700, 450, { size: P(14), color: ui.hex("#97999d") }));
+                nodes.push(
+                    ui.box({ key: "ember-lb-c2", pin: { left: P(1125), top: P(378) }, w: P(391), h: P(106), radius: 10, fill: ui.hex("#111317"), border: ui.hex("#1f2125"), borderWidth: 1 })
+                );
+                nodes.push(pinText("ember-lb-c2l", "TOP 25 VOLUME", 1147, 396, { size: P(12), weight: "semibold", color: ui.hex("#97999d") }));
+                nodes.push(pinText("ember-lb-c2n", "1,3B tokens", 1147, 420, { size: P(20), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(pinText("ember-lb-c2s", "Combined across top 25", 1147, 450, { size: P(14), color: ui.hex("#97999d") }));
+                nodes.push(
+                    ui.box({ key: "ember-lb-g1", pin: { left: P(678), top: P(500) }, w: P(433), h: P(200), radius: 10, fill: ui.hex("#111317"), border: ui.hex("#1f2125"), borderWidth: 1 })
+                );
+                nodes.push(
+                    ui.box(
+                        { key: "ember-lb-g1b", pin: { left: P(700), top: P(520) }, w: P(60), h: P(28), radius: 8, fill: ui.hex("#212327"), center: true },
+                        [ui.text("#2", { size: P(13), weight: "semibold", color: ui.hex("#c6c8cc") })]
+                    )
+                );
+                nodes.push(pinText("ember-lb-g1n", "luxusss", 700, 566, { size: P(17), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(pinText("ember-lb-g1v", "96,3M", 700, 616, { size: P(34), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(pinText("ember-lb-g1u", "tokens", 826, 632, { size: P(14), color: ui.hex("#97999d") }));
+                nodes.push(
+                    ui.box({ key: "ember-lb-g2", pin: { left: P(1125), top: P(500) }, w: P(391), h: P(200), radius: 10, fill: ui.hex("#1a1608"), border: ui.hex("#3a2f10"), borderWidth: 1 })
+                );
+                nodes.push(
+                    ui.box(
+                        { key: "ember-lb-g2b", pin: { left: P(1147), top: P(520) }, w: P(60), h: P(28), radius: 8, fill: ui.hex("#3a2f10"), center: true },
+                        [ui.text("#1", { size: P(13), weight: "semibold", color: ui.hex("#f0c93a") })]
+                    )
+                );
+                nodes.push(pinText("ember-lb-g2n", "wanwinkle", 1147, 566, { size: P(17), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(pinText("ember-lb-g2v", "102,2M", 1147, 616, { size: P(34), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(pinText("ember-lb-g2u", "tokens", 1286, 632, { size: P(14), color: ui.hex("#97999d") }));
+            } else if (state.page === "agents") {
+                // Multi Agents switches the whole window into the AgentKit team harness.
+                nodes.push(
+                    ui.box({ key: "ember-ag-side", pin: { left: 0, top: 0 }, w: P(308), h: "full", fill: ui.hex("#0c0e12") })
+                );
+                nodes.push(pinText("ember-ag-chat", "←  Chat", 22, 28, { size: P(15), color: ui.hex("#c6c8cc") }));
+                nodes.push(
+                    ui.box(
+                        { key: "ember-ag-newteam", pin: { left: P(12), top: P(70) }, w: P(284), h: P(40), radius: 7, fill: ui.hex("#111317"), hover: ui.hex("#191b1f"), pl: P(12), align: "center", onPress: () => {}, role: "button", label: "New team" },
+                        [ui.row({ key: "ember-ag-newteam-row", gap: P(11), align: "center" }, [
+                            ui.icon("ember-plus", { size: P(18), shrink: false, color: ui.hex("#dee0e4") }),
+                            ui.text("New team", { size: P(15), weight: "semibold", color: ui.hex("#f2f4f8") }),
+                        ])]
+                    )
+                );
+                nodes.push(
+                    ui.box({ key: "ember-ag-search", pin: { left: P(20), top: P(126) }, h: P(24) }, [
+                        ui.row({ key: "ember-ag-search-r", gap: P(11), align: "center" }, [
+                            ui.icon("search", { size: P(16), shrink: false, color: ui.hex("#97999d") }),
+                            ui.text("Cerca", { size: P(15), color: ui.hex("#97999d") }),
+                        ]),
+                    ])
+                );
+                nodes.push(pinText("ember-ag-teams", "Teams", 20, 168, { size: P(14), weight: "medium", color: ui.hex("#86888c") }));
+                nodes.push(
+                    ui.box({ key: "ember-ag-team", pin: { left: P(20), top: P(200) }, h: P(22) }, [
+                        ui.row({ key: "ember-ag-team-r", gap: P(11), align: "center" }, [
+                            ui.icon("ember-folder", { size: P(16), shrink: false, color: ui.hex("#97999d") }),
+                            ui.text("Tronko", { size: P(16), weight: "semibold", color: ui.hex("#f2f4f8") }),
+                            ui.icon("ember-chevron-down", { size: P(10), shrink: false, color: ui.hex("#86888b") }),
+                            ui.text("2", { size: P(14), color: ui.hex("#86888c") }),
+                        ]),
+                    ])
+                );
+                const agentRow = (id, name, selected, top) =>
+                    ui.box(
+                        { key: "ember-ag-row-" + id, pin: { left: P(12), top: P(top) }, w: P(284), h: P(54) },
+                        [
+                            ui.row(
+                                { key: "ember-ag-rowin-" + id, w: "full", h: "full", radius: 7, pl: P(12), gap: P(12), align: "center", fill: selected ? ui.hex("#191b1f") : ui.hex("#0c0e12"), hover: ui.hex("#191b1f"), onPress: () => {}, role: "button", label: name },
+                                [
+                                    ui.box({ key: "ember-ag-av-" + id, w: P(24), h: P(24), radius: 5, fill: selected ? ui.hex("#3b6b3b") : ui.hex("#3b4a5e"), center: true }, [
+                                        ui.text(name.slice(0, 1), { size: P(12), weight: "semibold", color: ui.hex("#e6f2e6") }),
+                                    ]),
+                                    ui.col({ key: "ember-ag-meta-" + id, gap: 0 }, [
+                                        ui.text(name, { size: P(15), weight: "semibold", color: ui.hex("#f2f4f8") }),
+                                        ui.text("Idle", { size: P(12), color: ui.hex("#86888c") }),
+                                    ]),
+                                ]
+                            ),
+                        ]
+                    );
+                nodes.push(agentRow("orch", "Orchestrator", true, 228));
+                nodes.push(agentRow("builder", "Builder", false, 290));
+                nodes.push(pinText("ember-ag-add", "+   Add agent", 22, 352, { size: P(15), color: ui.hex("#97999d") }));
+                // Main header.
+                nodes.push(
+                    ui.box({ key: "ember-ag-head", pin: { left: P(336), top: P(26) }, h: P(28) }, [
+                        ui.row({ key: "ember-ag-head-r", gap: P(8), align: "center" }, [
+                            ui.text("Tronko", { size: P(15), color: ui.hex("#97999d") }),
+                            ui.text("/", { size: P(15), color: ui.hex("#6f7276") }),
+                            ui.text("Orchestrator", { size: P(15), weight: "semibold", color: ui.hex("#f2f4f8") }),
+                            ui.text("…", { size: P(15), color: ui.hex("#86888c") }),
+                        ]),
+                    ])
+                );
+                nodes.push(pinText("ember-ag-pct", "◔ 76%", 1380, 26, { size: P(14), color: ui.hex("#c6c8cc") }));
+                nodes.push(
+                    ui.box({ key: "ember-ag-divider", pin: { left: P(990), top: 0 }, w: 1, h: "full", fill: ui.hex("#1d1f21") })
+                );
+                nodes.push(pinText("ember-ag-tasks", "Tasks", 1010, 26, { size: P(14), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(ui.box({ key: "ember-ag-tasks-u", pin: { left: P(1010), top: P(58) }, w: P(46), h: P(3), fill: ui.hex("#baf600") }));
+                nodes.push(pinText("ember-ag-agents-tab", "Agents", 1090, 26, { size: P(14), color: ui.hex("#97999d") }));
+                nodes.push(pinText("ember-ag-notasks", "No tasks yet.", 1010, 100, { size: P(14), color: ui.hex("#6f7276") }));
+                const bullets = [
+                    ["Add an agent...", " – aggiunge un altro agente/worker al team (es. oltre a Orchestrator e Builder)."],
+                    ["Suggestions: ask me first", " – toggle per le azioni suggerite dagli agenti: con “ask me first” ti chiedono conferma prima di eseguirle."],
+                    ["Switch to split grid", " – cambia il layout della chat in griglia affiancata (utile per seguire più agenti insieme)."],
+                    ["Open this chat in its own window", " – stacca la chat corrente in una finestra separata."],
+                    ["Open Settings panel", " – apre il pannello impostazioni dell'app."],
+                    ["Clear all chats...", " – cancella tutte le conversazioni del team."],
+                    ["Clear all workers...", " – rimuove tutti i worker del team."],
+                ];
+                let by = 78;
+                bullets.forEach(([t, d], i) => {
+                    nodes.push(
+                        ui.box({ key: "ember-ag-b-" + i, pin: { left: P(352), top: P(by) }, w: P(610) }, [
+                            ui.row({ key: "ember-ag-br-" + i, gap: P(8), align: "start" }, [
+                                ui.text("•", { size: P(14), color: ui.hex("#97999d") }),
+                                ui.box({ key: "ember-ag-bt-" + i, w: P(590) }, [
+                                    ui.text(t, { size: P(15), weight: "semibold", color: ui.hex("#f2f4f8"), wrap: true }),
+                                    ui.text(d, { size: P(15), color: ui.hex("#b4b6ba"), wrap: true, lineHeight: P(22) }),
+                                ]),
+                            ]),
+                        ])
+                    );
+                    by += i === 1 ? 86 : 66;
+                });
+                nodes.push(
+                    ui.box({ key: "ember-ag-tail", pin: { left: P(352), top: P(by + 10) }, w: P(610) }, [
+                        ui.text("Se invece intendevi un'altra sezione (es. le tab Tasks / Agents / Browser a destra), dimmi quale e te la spiego.", {
+                            size: P(15),
+                            color: ui.hex("#b4b6ba"),
+                            wrap: true,
+                            lineHeight: P(22),
+                        }),
+                    ])
+                );
+            } else if (state.page === "skills") {
+                nodes.push(pinText("ember-sk-h", "Obliterated Skill Vault", 678, 108, { size: P(26), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(tabsRow("ember-sk-tabs", 158, ["Browse 456", "Added 0", "Custom 0"], 0));
+                const chips = ["All 456", "Favourites 0", "Coding 125", "UI Design 68", "Web Design 48"];
+                nodes.push(
+                    ui.box(
+                        { key: "ember-sk-chips", pin: { left: P(690), top: P(218) }, h: P(40) },
+                        [
+                            ui.row({ key: "ember-sk-chips-row", gap: P(9), align: "center" }, chips.map((label, i) =>
+                                ui.box(
+                                    {
+                                        key: "ember-sk-chip-" + i,
+                                        h: P(36),
+                                        px: P(12),
+                                        center: true,
+                                        radius: 8,
+                                        fill: i === 0 ? ui.hex("#212327") : ui.hex("#0a0c10"),
+                                        border: i === 0 ? undefined : ui.hex("#2e3033"),
+                                        borderWidth: 1,
+                                        hover: ui.hex("#191b1f"),
+                                        onPress: () => {},
+                                        role: "button",
+                                        label,
+                                    },
+                                    [ui.text(label, { size: P(14), color: i === 0 ? ui.hex("#f2f4f8") : ui.hex("#97999d") })]
+                                )
+                            )),
+                        ]
+                    )
+                );
+                const skills = [
+                    ["ember-skills", ".NET & CIL Bytecode Analysis", "Inspect assemblies, metadata tokens, async state machines, and P/Invoke"],
+                    ["ember-agents", "2D Sprites & Tilemap Perf", "Texture atlases, pixel-perfect cameras, and chunked rendering"],
+                    ["ember-usage", "A/B Test & Experiment Design", "Clear hypotheses, sample size math, guardrails, and no peeking"],
+                    ["ember-leaderboard", "Accessible Web Forms & Validation UX", "Instant inline feedback, autofill attributes, smart defaults, and zero friction"],
+                ];
+                skills.forEach(([icon, title, desc], i) => {
+                    const col = i % 2;
+                    const row = Math.floor(i / 2);
+                    const x = col === 0 ? 678 : 1100;
+                    const y = 280 + row * 190;
+                    nodes.push(
+                        ui.box({ key: "ember-sk-card-" + i, pin: { left: P(x), top: P(y) }, w: P(404), h: P(176), radius: 10, fill: ui.hex("#111317"), border: ui.hex("#1f2125"), borderWidth: 1, px: P(18), py: P(16) }, [
+                            ui.col({ key: "ember-sk-cardc-" + i, w: "full", h: "full", gap: P(10) }, [
+                                ui.icon(icon, { size: P(20), shrink: false, color: ui.hex("#97999d") }),
+                                ui.text(title, { size: P(16), weight: "semibold", color: ui.hex("#f2f4f8") }),
+                                ui.text(desc, { size: P(14), color: ui.hex("#97999d"), wrap: true, lineHeight: P(20) }),
+                                ui.row({ key: "ember-sk-cardfoot-" + i, w: "full", justify: "between", align: "center" }, [
+                                    ui.text("☆", { size: P(16), color: ui.hex("#97999d") }),
+                                    ui.box(
+                                        { key: "ember-sk-add-" + i, h: P(32), px: P(16), center: true, radius: 8, fill: ui.hex("#212327"), hover: ui.hex("#2a2c31"), onPress: () => {}, role: "button", label: "Add " + title },
+                                        [ui.text("Add", { size: P(14), weight: "semibold", color: ui.hex("#f2f4f8") })]
+                                    ),
+                                ]),
+                            ]),
+                        ])
+                    );
+                });
+            }
+            return nodes;
+        }
+
         return ui.box({ key: "ember-overlay-root", w: "full", h: "full" }, [
             ui.box(
                 {
@@ -581,7 +897,14 @@ module.exports = plugin.defineWindow((ctx) => {
                 ),
                 // Destination rows.
                 ...nav.map(([id, label, icon, onPress, topPx]) =>
-                    sidebarNavRow(id, label, icon, onPress, id === "home" && routeKind === "home", topPx)
+                    sidebarNavRow(
+                        id,
+                        label,
+                        icon,
+                        onPress,
+                        state.page === id || (id === "home" && !state.page && routeKind === "home"),
+                        topPx
+                    )
                 ),
                 // Projects header and add button.
                 ui.box(
@@ -637,6 +960,7 @@ module.exports = plugin.defineWindow((ctx) => {
                           ),
                       ]
                     : []),
+                ...destinationNodes(),
             ]
             ),
         ]);
@@ -650,7 +974,7 @@ module.exports = plugin.defineWindow((ctx) => {
             try {
                 if (App && typeof App.Route === "function") r = App.Route() || {};
             } catch (_) {}
-            const ver = [r.kind || "", r.settingsPage || "", r.sessionId || "", r.directory || ""].join("|");
+            const ver = [r.kind || "", r.settingsPage || "", r.sessionId || "", r.directory || "", state.page, changed.Version()].join("|");
             return v.Memo("ember-sidebar-overlay-memo", ver, () => renderSidebarOverlay());
         },
     });
