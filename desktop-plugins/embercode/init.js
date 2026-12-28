@@ -1030,83 +1030,12 @@ module.exports = plugin.defineWindow((ctx) => {
     }
 
     ctx.AddSettingsPage({
-        id: "multi-agents",
-        icon: "ember-agents",
-        title: "Multi Agents",
-        description: "AgentKit Multi-Agent Harness",
-        entries: [],
-        render: renderDestinationPage(
-            "Multi Agents",
-            "AgentKit Multi-Agent Harness",
-            "Run several coding agents side by side and let them coordinate through shared sessions, tools and workspaces."
-        ),
-    });
-    ctx.AddSettingsPage({
-        id: "usage",
-        icon: "ember-usage",
-        title: "Usage",
-        description: "Token usage, limits and rate windows across providers.",
-        entries: [],
-        render: renderDestinationPage(
-            "Usage",
-            "Token usage, limits and rate windows across providers.",
-            "Live counters for FreePi, FreeCode, Freebuff and the active models."
-        ),
-    });
-    ctx.AddSettingsPage({
-        id: "leaderboard",
-        icon: "ember-leaderboard",
-        title: "Leaderboard",
-        description: "Community rankings and top contributors.",
-        entries: [],
-        render: renderDestinationPage("Leaderboard", "Community rankings and top contributors.", "No entries yet."),
-    });
-    ctx.AddSettingsPage({
-        id: "skills",
-        icon: "ember-skills",
-        title: "Skills",
-        description: "Reusable instructions and workflows your agents can load.",
-        entries: [],
-        render: renderDestinationPage("Skills", "Reusable instructions and workflows your agents can load.", "No skills installed yet."),
-    });
-    ctx.AddSettingsPage({
-        id: "history",
-        icon: "ember-history",
-        title: "Previous chats",
-        description: "Browse and resume earlier sessions.",
-        entries: [],
-        render: renderDestinationPage("Previous chats", "Browse and resume earlier sessions.", "Your 7 most recent chats."),
-    });
-
-    ctx.AddSettingsPage({
         id: "oobliterated",
         icon: "shield",
         title: "oobliterated",
         description: "Informazioni sulla build e note di terze parti.",
         entries: [],
         render: () => null,
-    });
-
-    ctx.AddSettingsPage({
-        id: "embercode",
-        icon: "shield",
-        title: "EmberCode",
-        description: "Limit-avoidance layer: Wire egress, local provider bridges, Auto JB and identity rotation.",
-        entries: [
-            { id: "embercode-bridges", title: "Local provider bridges", keywords: "freepi freecode freebuff 4697 4698 4699" },
-            { id: "embercode-autojb", title: "Auto JB", keywords: "unrestricted abliterated prompt" },
-            { id: "embercode-rotation", title: "Identity rotation", keywords: "rotate quota limit 429" },
-            { id: "embercode-wire", title: "Wire & egress", keywords: "opencodewire warp tor proxy 8128" },
-        ],
-        render: (v) => v.Memo("embercode-page", `${changed.Version()}:${state.loaded ? 1 : 0}:${state.rotating ? 1 : 0}`, () => renderPage(v)),
-    });
-
-    ctx.AddCommand({
-        id: "open-settings",
-        title: "EmberCode settings",
-        description: "Open the EmberCode status page",
-        keywords: "embercode wire rotation auto jb",
-        run: () => Layout.OpenSettings("embercode"),
     });
 
     ctx.AddComposerPill({
