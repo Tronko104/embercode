@@ -1,6 +1,0 @@
-id = "embercode"
-name = "EmberCode"
-version = "0.1.0"
-contract = "1.6"
-description = "EmberCode status page: OpenCodeWire egress, FreePi/FreeCode/Freebuff bridges, identity rotation and Auto JB"
-capabilities = ["server-rpc"]
