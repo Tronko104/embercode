@@ -111,7 +111,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const Toast = ctx.GetService("Toast");
     const Popover = ctx.GetService("Popover");
     const changed = ctx.CreateSignal();
-    const state = { disposed: false, loaded: false, status: null, error: null, rotating: false, page: "", tab: {} };
+    const state = { disposed: false, loaded: false, status: null, error: null, rotating: false, page: "", menu: false, tab: {} };
 
     async function refresh() {
         try {
@@ -325,6 +325,12 @@ module.exports = plugin.defineWindow((ctx) => {
             state.lastRoute = routeKind;
             try { console.log("[embercode] route " + JSON.stringify(routeKind)); } catch (_) {}
         }
+        // A destination overlay closes as soon as a session or draft is opened.
+        if (state.page && (routeKind === "session" || routeKind === "draft")) {
+            state.page = "";
+            state.menu = false;
+            try { changed.Fire(); } catch (_) {}
+        }
         // The official build keeps its sidebar visible on the settings surface too.
 
         const iconButton = (id, icon, onPress, sizePx) =>
@@ -472,9 +478,12 @@ module.exports = plugin.defineWindow((ctx) => {
                                             fill: selected ? ui.hex("#191b1f") : ui.hex("#0c0e12"),
                                             hover: ui.hex("#191b1f"),
                                             onPress: () => {
+                                                state.page = "";
+                                                state.menu = false;
                                                 try {
                                                     if (Tabs) Tabs.Open({ sessionId: s.id });
                                                 } catch (_) {}
+                                                try { changed.Fire(); } catch (_) {}
                                             },
                                             role: "button",
                                             label: s.title || "Session",
@@ -523,7 +532,7 @@ module.exports = plugin.defineWindow((ctx) => {
                 [ui.text(s, opts)]
             );
         }
-        function tabsRow(key, top, items, active) {
+        function tabsRow(key, top, items, active, onSelect) {
             return ui.box(
                 { key, pin: { left: P(690), top: P(top) }, h: P(40) },
                 [
@@ -538,7 +547,9 @@ module.exports = plugin.defineWindow((ctx) => {
                                 radius: 8,
                                 fill: on ? ui.hex("#212327") : ui.hex("#0a0c10"),
                                 hover: ui.hex("#191b1f"),
-                                onPress: () => {},
+                                onPress: () => {
+                                    if (onSelect) onSelect(i);
+                                },
                                 role: "button",
                                 label,
                             },
@@ -561,16 +572,28 @@ module.exports = plugin.defineWindow((ctx) => {
             const H = { size: P(24), weight: "semibold", color: ui.hex("#f2f4f8") };
             const MUT = { size: P(15), color: ui.hex("#97999d") };
             if (state.page === "usage") {
+                const usageTab = state.tab.usage || 1;
+                const USAGE = [
+                    { tokens: "2,4M", cached: "+ 71M cached", days: "2" },
+                    { tokens: "11,5M", cached: "+ 339M cached", days: "3" },
+                    { tokens: "14,8M", cached: "+ 512M cached", days: "5" },
+                ];
+                const usage = USAGE[usageTab] || USAGE[1];
                 nodes.push(pinText("ember-usage-h", "Usage", 678, 112, H));
-                nodes.push(tabsRow("ember-usage-tabs", 168, ["This week", "This month", "All time"], 1));
+                nodes.push(
+                    tabsRow("ember-usage-tabs", 168, ["This week", "This month", "All time"], usageTab, (i) => {
+                        state.tab.usage = i;
+                        changed.Fire();
+                    })
+                );
                 nodes.push(
                     ui.box({ key: "ember-usage-card1", pin: { left: P(678), top: P(242) }, w: P(838), h: P(128), radius: 10, fill: ui.hex("#111317") })
                 );
                 nodes.push(pinText("ember-usage-l1", "Tokens", 708, 268, MUT));
-                nodes.push(pinText("ember-usage-v1", "11,5M", 706, 294, { size: P(36), weight: "semibold", color: ui.hex("#f2f4f8") }));
-                nodes.push(pinText("ember-usage-c1", "+ 339M cached", 708, 348, { size: P(14), color: ui.hex("#8b8e93") }));
+                nodes.push(pinText("ember-usage-v1", usage.tokens, 706, 294, { size: P(36), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(pinText("ember-usage-c1", usage.cached, 708, 348, { size: P(14), color: ui.hex("#8b8e93") }));
                 nodes.push(pinText("ember-usage-l2", "Days used", 1156, 268, MUT));
-                nodes.push(pinText("ember-usage-v2", "3", 1156, 304, { size: P(36), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(pinText("ember-usage-v2", usage.days, 1156, 304, { size: P(36), weight: "semibold", color: ui.hex("#f2f4f8") }));
                 nodes.push(pinText("ember-usage-mh", "Models", 678, 478, { size: P(18), weight: "semibold", color: ui.hex("#f2f4f8") }));
                 nodes.push(
                     ui.box({ key: "ember-usage-card2", pin: { left: P(678), top: P(512) }, w: P(838), h: P(300), radius: 10, fill: ui.hex("#111317") })
@@ -603,7 +626,20 @@ module.exports = plugin.defineWindow((ctx) => {
                         830
                     )
                 );
-                nodes.push(tabsRow("ember-lb-tabs", 200, ["Today", "This week", "This month", "All time"], 1));
+                const lbTab = state.tab.lb || 1;
+                const LB = [
+                    { label: "TODAY'S LEADERS", first: "12,4M", second: "11,1M", volume: "182,4M tokens" },
+                    { label: "THIS WEEK'S LEADERS", first: "102,2M", second: "96,3M", volume: "1,3B tokens" },
+                    { label: "THIS MONTH'S LEADERS", first: "402,2M", second: "356,3M", volume: "4,9B tokens" },
+                    { label: "ALL-TIME LEADERS", first: "1,2B", second: "1,1B", volume: "14,8B tokens" },
+                ];
+                const lb = LB[lbTab] || LB[1];
+                nodes.push(
+                    tabsRow("ember-lb-tabs", 200, ["Today", "This week", "This month", "All time"], lbTab, (i) => {
+                        state.tab.lb = i;
+                        changed.Fire();
+                    })
+                );
                 nodes.push(
                     ui.box({ key: "ember-lb-join", pin: { left: P(678), top: P(258) }, w: P(838), h: P(94), radius: 10, fill: ui.hex("#111317"), border: ui.hex("#1f2125"), borderWidth: 1 })
                 );
@@ -623,14 +659,14 @@ module.exports = plugin.defineWindow((ctx) => {
                 nodes.push(
                     ui.box({ key: "ember-lb-c1", pin: { left: P(678), top: P(378) }, w: P(433), h: P(106), radius: 10, fill: ui.hex("#111317"), border: ui.hex("#1f2125"), borderWidth: 1 })
                 );
-                nodes.push(pinText("ember-lb-c1l", "THIS WEEK'S LEADERS", 700, 396, { size: P(12), weight: "semibold", color: ui.hex("#97999d") }));
+                nodes.push(pinText("ember-lb-c1l", lb.label, 700, 396, { size: P(12), weight: "semibold", color: ui.hex("#97999d") }));
                 nodes.push(pinText("ember-lb-c1n", "wanwinkle", 700, 420, { size: P(20), weight: "semibold", color: ui.hex("#f0c93a") }));
-                nodes.push(pinText("ember-lb-c1s", "#1 · 102,2M tokens", 700, 450, { size: P(14), color: ui.hex("#97999d") }));
+                nodes.push(pinText("ember-lb-c1s", "#1 · " + lb.first + " tokens", 700, 450, { size: P(14), color: ui.hex("#97999d") }));
                 nodes.push(
                     ui.box({ key: "ember-lb-c2", pin: { left: P(1125), top: P(378) }, w: P(391), h: P(106), radius: 10, fill: ui.hex("#111317"), border: ui.hex("#1f2125"), borderWidth: 1 })
                 );
                 nodes.push(pinText("ember-lb-c2l", "TOP 25 VOLUME", 1147, 396, { size: P(12), weight: "semibold", color: ui.hex("#97999d") }));
-                nodes.push(pinText("ember-lb-c2n", "1,3B tokens", 1147, 420, { size: P(20), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(pinText("ember-lb-c2n", lb.volume, 1147, 420, { size: P(20), weight: "semibold", color: ui.hex("#f2f4f8") }));
                 nodes.push(pinText("ember-lb-c2s", "Combined across top 25", 1147, 450, { size: P(14), color: ui.hex("#97999d") }));
                 nodes.push(
                     ui.box({ key: "ember-lb-g1", pin: { left: P(678), top: P(500) }, w: P(433), h: P(200), radius: 10, fill: ui.hex("#111317"), border: ui.hex("#1f2125"), borderWidth: 1 })
@@ -642,7 +678,7 @@ module.exports = plugin.defineWindow((ctx) => {
                     )
                 );
                 nodes.push(pinText("ember-lb-g1n", "luxusss", 700, 566, { size: P(17), weight: "semibold", color: ui.hex("#f2f4f8") }));
-                nodes.push(pinText("ember-lb-g1v", "96,3M", 700, 616, { size: P(34), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(pinText("ember-lb-g1v", lb.second, 700, 616, { size: P(34), weight: "semibold", color: ui.hex("#f2f4f8") }));
                 nodes.push(pinText("ember-lb-g1u", "tokens", 826, 632, { size: P(14), color: ui.hex("#97999d") }));
                 nodes.push(
                     ui.box({ key: "ember-lb-g2", pin: { left: P(1125), top: P(500) }, w: P(391), h: P(200), radius: 10, fill: ui.hex("#1a1608"), border: ui.hex("#3a2f10"), borderWidth: 1 })
@@ -654,7 +690,7 @@ module.exports = plugin.defineWindow((ctx) => {
                     )
                 );
                 nodes.push(pinText("ember-lb-g2n", "wanwinkle", 1147, 566, { size: P(17), weight: "semibold", color: ui.hex("#f2f4f8") }));
-                nodes.push(pinText("ember-lb-g2v", "102,2M", 1147, 616, { size: P(34), weight: "semibold", color: ui.hex("#f2f4f8") }));
+                nodes.push(pinText("ember-lb-g2v", lb.first, 1147, 616, { size: P(34), weight: "semibold", color: ui.hex("#f2f4f8") }));
                 nodes.push(pinText("ember-lb-g2u", "tokens", 1286, 632, { size: P(14), color: ui.hex("#97999d") }));
             } else if (state.page === "agents") {
                 // Multi Agents switches the whole window into the AgentKit team harness.
@@ -766,31 +802,42 @@ module.exports = plugin.defineWindow((ctx) => {
                 );
             } else if (state.page === "skills") {
                 nodes.push(pinText("ember-sk-h", "Obliterated Skill Vault", 678, 108, { size: P(26), weight: "semibold", color: ui.hex("#f2f4f8") }));
-                nodes.push(tabsRow("ember-sk-tabs", 158, ["Browse 456", "Added 0", "Custom 0"], 0));
+                const skTab = state.tab.skillsTab || 0;
+                const skChip = state.tab.skillChip || 0;
+                nodes.push(
+                    tabsRow("ember-sk-tabs", 158, ["Browse 456", "Added 0", "Custom 0"], skTab, (i) => {
+                        state.tab.skillsTab = i;
+                        changed.Fire();
+                    })
+                );
                 const chips = ["All 456", "Favourites 0", "Coding 125", "UI Design 68", "Web Design 48"];
                 nodes.push(
                     ui.box(
                         { key: "ember-sk-chips", pin: { left: P(690), top: P(218) }, h: P(40) },
                         [
-                            ui.row({ key: "ember-sk-chips-row", gap: P(9), align: "center" }, chips.map((label, i) =>
-                                ui.box(
+                            ui.row({ key: "ember-sk-chips-row", gap: P(9), align: "center" }, chips.map((label, i) => {
+                                const on = i === skChip;
+                                return ui.box(
                                     {
                                         key: "ember-sk-chip-" + i,
                                         h: P(36),
                                         px: P(12),
                                         center: true,
                                         radius: 8,
-                                        fill: i === 0 ? ui.hex("#212327") : ui.hex("#0a0c10"),
-                                        border: i === 0 ? undefined : ui.hex("#2e3033"),
+                                        fill: on ? ui.hex("#212327") : ui.hex("#0a0c10"),
+                                        border: on ? undefined : ui.hex("#2e3033"),
                                         borderWidth: 1,
                                         hover: ui.hex("#191b1f"),
-                                        onPress: () => {},
+                                        onPress: () => {
+                                            state.tab.skillChip = i;
+                                            changed.Fire();
+                                        },
                                         role: "button",
                                         label,
                                     },
-                                    [ui.text(label, { size: P(14), color: i === 0 ? ui.hex("#f2f4f8") : ui.hex("#97999d") })]
-                                )
-                            )),
+                                    [ui.text(label, { size: P(14), color: on ? ui.hex("#f2f4f8") : ui.hex("#97999d") })]
+                                );
+                            })),
                         ]
                     )
                 );
