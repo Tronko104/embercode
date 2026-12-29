@@ -887,7 +887,7 @@ module.exports = plugin.defineWindow((ctx) => {
                     key: "ember-ov-panel",
                     pin: { left: 0, top: 0 },
                     w: P(308),
-                    h: P(760),
+                    h: P(608),
                     fill: ui.hex("#0c0e12"),
                 }),
                 // Header controls.
@@ -978,9 +978,25 @@ module.exports = plugin.defineWindow((ctx) => {
                     [ui.icon("ember-plus", { size: P(20), color: ui.hex("#919397") })]
                 ),
                 ...projectNodes(),
+                // Official Home headings are small muted labels. Cover the native
+                // localised headings and repaint them with the fork's wording/style.
+                ...(routeKind === "home" && !state.page
+                    ? [
+                          ui.box({ key: "ember-ov-progetti-cover", pin: { left: P(345), top: P(152) }, w: P(74), h: P(26), fill: ui.hex("#0a0c10") }),
+                          ui.box({ key: "ember-ov-ieri-cover", pin: { left: P(712), top: P(152) }, w: P(136), h: P(26), fill: ui.hex("#0a0c10") }),
+                          ui.box(
+                              { key: "ember-ov-progetti-label", pin: { left: P(347), top: P(155) } },
+                              [ui.text("Progetti", { size: P(15), weight: "medium", color: ui.hex("#97999d") })]
+                          ),
+                          ui.box(
+                              { key: "ember-ov-ieri-label", pin: { left: P(715), top: P(155) } },
+                              [ui.text("Ieri", { size: P(15), weight: "medium", color: ui.hex("#97999d") })]
+                          ),
+                      ]
+                    : []),
                 // The official "oobliterated" settings page has no heading and shows four
-                // centred lines. Paint over the host page header with the exact layout.
-                ...(routeKind === "settings" && settingsPage.endsWith("oobliterated")
+                // centred lines. The About page uses the same build info layout.
+                ...(routeKind === "settings" && (settingsPage.endsWith("oobliterated") || settingsPage.endsWith("about"))
                     ? [
                           ui.box({
                               key: "ember-ov-oo-cover",
@@ -1037,31 +1053,119 @@ module.exports = plugin.defineWindow((ctx) => {
         id: "official-sidebar-footer",
         at: "sidebar.footer",
         render: () => {
-            const row = (id, label, icon, count, onPress) =>
-                ui.row(
+            let System = null;
+            try {
+                System = ctx.GetService("System");
+            } catch (_) {}
+            const openExternal = (url) => () => {
+                try {
+                    if (System && typeof System.OpenExternal === "function") System.OpenExternal(url);
+                } catch (_) {}
+            };
+            const footerRow = (id, label, icon, onPress, opts) => {
+                const o = opts || {};
+                const kids = [
+                    ui.icon(icon, { size: P(20), shrink: false, color: ui.hex(o.iconColor || "#97999d") }),
+                    ui.text(label, { size: P(15), weight: "medium", color: ui.hex("#97999d") }),
+                ];
+                if (o.chevron) {
+                    kids.push(ui.icon("ember-chevron-right", { size: P(13), shrink: false, color: ui.hex("#86888c") }));
+                }
+                if (o.count != null) {
+                    kids.push(ui.box({ key: "ember-footer-grow-" + id, grow: 1, h: P(1) }));
+                    kids.push(ui.text(String(o.count), { size: P(13), color: ui.hex("#86888c") }));
+                }
+                return ui.row(
                     {
                         key: "ember-footer-" + id,
                         w: "full",
-                        h: 36,
-                        radius: 8,
-                        pl: 1,
-                        gap: 11,
+                        h: "full",
+                        radius: P(8),
+                        pl: P(10),
+                        pr: P(11),
+                        gap: P(11),
                         align: "center",
                         hover: ui.hex("#191b1f"),
                         onPress,
                         role: "button",
                         label,
                     },
-                    [
-                        ui.icon(icon, { size: 20, shrink: false, color: ui.hex("#97999d") }),
-                        ui.text(label, { size: 15, weight: "medium", color: ui.hex("#97999d") }),
-                        ui.icon("outline-chevron-right", { size: 14, shrink: false, color: ui.hex("#86888c") }),
-                        ui.box({ key: "ember-footer-grow-" + id, grow: 1, h: 1 }),
-                        count != null && ui.text(String(count), { size: 13, color: ui.hex("#86888c") }),
-                    ]
+                    kids
                 );
-            return ui.col({ key: "ember-sidebar-footer", w: "full" }, [
-                row("history", "Previous chats", "ember-history", 7, OPEN_PAGE("history")),
+            };
+            const footerPin = (key, top, child, h) =>
+                ui.box(
+                    {
+                        key: "ember-footer-" + key + "-pin",
+                        pin: { left: P(0.01), top: P(top) },
+                        w: P(282.5),
+                        h: P(h == null ? 36 : h),
+                    },
+                    [child]
+                );
+            // Official footer geometry (physical px, root bottom anchored to native sidebar bottom).
+            // Root height 200: local top = VM y - 617.5.
+            return ui.box({ key: "ember-sidebar-footer", w: "full", h: P(200) }, [
+                footerPin("history", 5, footerRow("history", "Previous chats", "ember-history", OPEN_PAGE("history"), { chevron: true, count: 7 })),
+                ui.box({
+                    key: "ember-footer-hr-1",
+                    pin: { left: P(-0.75), top: P(48.5) },
+                    w: P(283.5),
+                    h: P(2),
+                    fill: ui.hex("#1f2125"),
+                }),
+                footerPin("discord", 57, footerRow("discord", "Discord", "ember-discord", openExternal("https://discord.gg/ojailbreaks"))),
+                footerPin("oj", 93, footerRow("ojailbreaks", "ojailbreaks", "ember-ojailbreaks", openExternal("https://ojailbreaks.com"))),
+                ui.box({
+                    key: "ember-footer-hr-2",
+                    pin: { left: P(-0.75), top: P(136.5) },
+                    w: P(283.5),
+                    h: P(1),
+                    fill: ui.hex("#1f2125"),
+                }),
+                ui.box(
+                    {
+                        key: "ember-footer-avatar",
+                        pin: { left: P(6), top: P(156.5) },
+                        w: P(32),
+                        h: P(32),
+                    },
+                    [ui.icon("ember-avatar", { size: P(32), shrink: false, color: ui.hex("#baf600") })]
+                ),
+                ui.box({ key: "ember-footer-accounts-text", pin: { left: P(47.25), top: P(155) } }, [
+                    ui.col({ key: "ember-footer-accounts-col", gap: P(0) }, [
+                        ui.text("Accounts", { size: P(15), weight: "medium", color: ui.hex("#f2f4f8") }),
+                        ui.text("1 active", { size: P(13), color: ui.hex("#97999d") }),
+                    ]),
+                ]),
+                ui.box(
+                    {
+                        key: "ember-footer-accounts-chevron",
+                        pin: { left: P(219.5), top: P(168.5) },
+                        w: P(11),
+                        h: P(11),
+                    },
+                    [ui.icon("ember-chevron-down", { size: P(11), shrink: false, color: ui.hex("#8d8f93") })]
+                ),
+                ui.box(
+                    {
+                        key: "ember-footer-gear",
+                        pin: { left: P(253), top: P(161) },
+                        w: P(22),
+                        h: P(22),
+                        center: true,
+                        radius: P(5),
+                        hover: ui.hex("#191b1f"),
+                        role: "button",
+                        label: "Settings",
+                        onPress: () => {
+                            try {
+                                if (Layout && typeof Layout.OpenSettings === "function") Layout.OpenSettings("embercode");
+                            } catch (_) {}
+                        },
+                    },
+                    [ui.icon("ember-gear", { size: P(20), shrink: false, color: ui.hex("#f2f4f8") })]
+                ),
             ]);
         },
     });
