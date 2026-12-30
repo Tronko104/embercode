@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=EmberCode
+Comment=OpenCode desktop with EmberCode limit-avoidance layer
+Exec=embercode
+Icon=shield
+Terminal=false
+Categories=Development;IDE;
+StartupNotify=true

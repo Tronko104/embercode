@@ -1,0 +1,18 @@
+{
+  "name": "embercode",
+  "version": "1.0.0",
+  "description": "Clean-room Linux port of the oobliterated limit-avoidance layer for OpenCode Rune (FreePi, FreeCode, Freebuff, OpenCodeWire).",
+  "private": true,
+  "type": "commonjs",
+  "license": "MIT",
+  "bin": {
+    "embercode": "bin/embercode"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check": "bash scripts/check.sh"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

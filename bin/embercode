@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# EmberCode launcher — starts the OpenCodeWire egress engine and opens the EmberCode desktop app.
+set -euo pipefail
+
+SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+EMBERCODE_HOME="${EMBERCODE_HOME:-$HOME/.local/share/embercode}"
+# When invoked straight from a checkout, use the checkout's runtime files.
+if [ ! -f "$EMBERCODE_HOME/plugin/embercode-cli.mjs" ] && [ -f "$SELF_ROOT/plugin/embercode-cli.mjs" ]; then
+  EMBERCODE_HOME="$SELF_ROOT"
+fi
+CONFIG_DIR="${EMBERCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/embercode}"
+OPENCODE_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+export EMBERCODE_HOME EMBERCODE_CONFIG_DIR="$CONFIG_DIR"
+export EMBERCODE_SHARE_DIR="${EMBERCODE_SHARE_DIR:-$HOME/.local/share/opencode}"
+
+# Management subcommands run without starting the desktop app or wire daemon.
+case "${1:-}" in
+  login|status|accounts|use|switch|rotate|rotate-account|account-rotate|remove|logout|reset-limits|ad-token|help|--help|-h)
+    exec node "$EMBERCODE_HOME/plugin/embercode-cli.mjs" "$@"
+    ;;
+esac
+
+# Keep the CLI plugin auto-discovered for the CLI as well as the desktop app.
+if [ -d "$EMBERCODE_HOME/plugin" ] && [ ! -e "$OPENCODE_CONFIG/plugins/embercode" ]; then
+  mkdir -p "$OPENCODE_CONFIG/plugins"
+  ln -sfn "$EMBERCODE_HOME/plugin" "$OPENCODE_CONFIG/plugins/embercode"
+fi
+
+if [ -x "$EMBERCODE_HOME/scripts/start-wire.sh" ]; then
+  "$EMBERCODE_HOME/scripts/start-wire.sh" || echo "[embercode] warning: wire egress not started" >&2
+fi
+
+if [ -n "${EMBERCODE_DESKTOP_BIN:-}" ]; then
+  DESKTOP_BIN="$EMBERCODE_DESKTOP_BIN"
+elif [ -x "$EMBERCODE_HOME/bin/opencode" ]; then
+  DESKTOP_BIN="$EMBERCODE_HOME/bin/opencode"
+elif command -v opencode >/dev/null 2>&1; then
+  DESKTOP_BIN="$(command -v opencode)"
+elif command -v rune >/dev/null 2>&1; then
+  DESKTOP_BIN="$(command -v rune)"
+else
+  echo "[embercode] desktop binary not found (set EMBERCODE_DESKTOP_BIN)" >&2
+  exit 1
+fi
+
+PLUGIN_ARGS=()
+if [ -d "$EMBERCODE_HOME/desktop-plugins" ]; then
+  PLUGIN_ARGS+=(--plugin-dir "$EMBERCODE_HOME/desktop-plugins")
+fi
+
+exec "$DESKTOP_BIN" "${PLUGIN_ARGS[@]}" "$@"

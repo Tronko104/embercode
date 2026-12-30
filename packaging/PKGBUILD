@@ -1,0 +1,31 @@
+# Maintainer: EmberCode contributors
+# Local package build: run `makepkg -si` from this directory or from the repo
+# root with `packaging/PKGBUILD`. EmberCode is the public, clean-room Linux
+# reimplementation of the oobliterated desktop limit-avoidance layer.
+pkgname=embercode
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Clean-room Linux clone of the oobliterated limit-avoidance layer for OpenCode"
+arch=('any')
+url="https://github.com/Tronko104/embercode"
+license=('MIT')
+depends=('bash' 'nodejs' 'curl' 'python')
+optdepends=('openssh: SSH tunnel egress path'
+            'cloudflare-warp-bin: WARP egress path'
+            'tor: Tor egress path')
+makedepends=()
+source=()
+noextract=()
+options=(!strip)
+
+package() {
+  local src="$startdir/.."
+  install -d "$pkgdir/usr/share/embercode"
+  cp -a "$src/bin" "$src/plugin" "$src/wire" "$src/desktop-plugins" \
+        "$src/scripts" "$src/config" "$src/package.json" "$src/README.md" "$src/LICENSE" \
+        "$pkgdir/usr/share/embercode/"
+  chmod 755 "$pkgdir/usr/share/embercode/bin/embercode" "$pkgdir/usr/share/embercode/scripts/"*.sh "$pkgdir/usr/share/embercode/plugin/embercode-cli.mjs"
+  install -Dm755 "$src/packaging/embercode.sh" "$pkgdir/usr/bin/embercode"
+  install -Dm644 "$src/packaging/embercode.desktop" "$pkgdir/usr/share/applications/embercode.desktop"
+  install -d "$pkgdir/usr/share/embercode/config"
+}

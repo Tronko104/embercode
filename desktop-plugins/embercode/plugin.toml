@@ -1,0 +1,6 @@
+id = "embercode"
+name = "EmberCode"
+version = "1.0.0"
+contract = "1.6"
+description = "EmberCode control page: FreePi/FreeCode/Freebuff sign-in and account stacks, DPoP, ad tokens, prompt rewriter, OpenCodeWire egress, rotation and Auto JB"
+capabilities = ["server-rpc"]
