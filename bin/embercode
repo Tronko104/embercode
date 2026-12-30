@@ -47,19 +47,19 @@ else
   exit 1
 fi
 
-# Pass --plugin-dir only when the binary knows the flag.
-supports_plugin_dir() {
-  "$1" --help 2>&1 | grep -q -- '--plugin-dir'
-}
-
+# The desktop build accepts --plugin-dir but does not list it in --help, so the
+# flag goes to every binary except the plain opencode CLI.
 PLUGIN_ARGS=()
 if [ -d "$EMBERCODE_HOME/desktop-plugins" ]; then
-  if supports_plugin_dir "$DESKTOP_BIN"; then
-    PLUGIN_ARGS+=(--plugin-dir "$EMBERCODE_HOME/desktop-plugins")
-  else
-    echo "[embercode] warning: $DESKTOP_BIN does not accept --plugin-dir" >&2
-    echo "[embercode] warning: the EmberCode dialogs stay off. Set EMBERCODE_DESKTOP_BIN to the desktop build." >&2
-  fi
+  case "$(basename "$DESKTOP_BIN")" in
+    opencode|opencode-cli)
+      echo "[embercode] warning: $DESKTOP_BIN is the plain CLI and has no --plugin-dir" >&2
+      echo "[embercode] warning: the EmberCode dialogs stay off. Install opencode-desktop or set EMBERCODE_DESKTOP_BIN." >&2
+      ;;
+    *)
+      PLUGIN_ARGS+=(--plugin-dir "$EMBERCODE_HOME/desktop-plugins")
+      ;;
+  esac
 fi
 
 exec "$DESKTOP_BIN" "${PLUGIN_ARGS[@]}" "$@"

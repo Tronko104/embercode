@@ -65,8 +65,9 @@ The launcher looks for the app in this order:
 4. `rune` on your `PATH`.
 5. `opencode` on your `PATH` (plain CLI).
 
-The EmberCode dialogs need the flag `--plugin-dir`. The launcher tests the flag
-with `--help` before it passes it. If the binary does not accept the flag, the
+The EmberCode dialogs need the flag `--plugin-dir`. The desktop build accepts
+the flag but does not list it in `--help`. The launcher passes the flag to every
+binary except the plain `opencode` CLI. If the launcher picks the plain CLI, the
 app starts without the dialogs and the launcher prints a warning. In that case
 set `EMBERCODE_DESKTOP_BIN` to the desktop build:
 
