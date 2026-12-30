@@ -3399,19 +3399,78 @@ module.exports = plugin.defineWindow((ctx) => {
                     h: "full",
                 },
             [
-                // Backdrop covering the native sidebar header/nav with the official surface colour.
+                // Backdrop covering the native sidebar header/nav with the official surface
+                // colour. It is anchored to the top and bottom edges, so it always covers the
+                // whole column whatever the window height is.
                 ui.box({
                     key: "ember-ov-panel",
-                    pin: { left: 0, top: 0 },
+                    pin: { left: 0, top: 0, bottom: 0 },
                     w: P(308),
-                    h: P(608),
                     fill: ui.hex("#0c0e12"),
+                }),
+                // The native build paints the OpenCode wordmark across the top of the content
+                // area. Cover that band and the cut project chip, then draw the EmberCode
+                // versions of both. Anchored left+right so they follow the window width.
+                ui.box({
+                    key: "ember-ov-wordmark-cover",
+                    pin: { left: P(308), right: 0, top: P(224) },
+                    h: P(120),
+                    fill: ui.hex("#0a0c10"),
+                }),
+                ui.box(
+                    {
+                        key: "ember-ov-wordmark",
+                        pin: { left: P(308), right: 0, top: P(224), h: P(120) },
+                    },
+                    [
+                        ui.row({ key: "ember-ov-wordmark-row", w: "full", h: "full", justify: "center", align: "center" }, [
+                            ui.text("EmberCode", { size: P(96), weight: "semibold", color: ui.hex("#26282c") }),
+                        ]),
+                    ]
+                ),
+                ui.box({
+                    key: "ember-ov-chip-cover",
+                    pin: { left: P(308), top: P(0) },
+                    w: P(200),
+                    h: P(56),
+                    fill: ui.hex("#0a0c10"),
+                }),
+                ui.box(
+                    {
+                        key: "ember-ov-chip",
+                        pin: { left: P(316), top: P(11) },
+                        w: P(150),
+                        h: P(34),
+                        radius: 7,
+                        px: P(12),
+                        gap: P(8),
+                        align: "center",
+                        fill: ui.hex("#111317"),
+                        hover: ui.hex("#191b1f"),
+                        onPress: () => {},
+                        role: "button",
+                        label: "EmberCode",
+                    },
+                    [
+                        ui.row({ key: "ember-ov-chip-row", gap: P(8), align: "center" }, [
+                            ui.text("EmberCode", { size: P(15), weight: "semibold", color: ui.hex("#f2f4f8") }),
+                            ui.icon("ember-chevron-down", { size: P(11), shrink: false, color: ui.hex("#86888b") }),
+                        ]),
+                    ]
+                ),
+                // The native build keeps a "default project" strip under the composer. The
+                // official build has no such row, so paint it out.
+                ui.box({
+                    key: "ember-ov-defproj-cover",
+                    pin: { left: P(308), right: 0, top: P(462) },
+                    h: P(50),
+                    fill: ui.hex("#0a0c10"),
                 }),
                 // Header controls.
                 ui.box(
                     {
                         key: "ember-ov-menu",
-                        pin: { left: P(18), top: P(27) },
+                        pin: { left: P(12), top: P(21) },
                         onPress: () => {},
                         role: "button",
                         label: "App menu",
@@ -3421,7 +3480,7 @@ module.exports = plugin.defineWindow((ctx) => {
                 ui.box(
                     {
                         key: "ember-ov-toggle",
-                        pin: { left: P(263), top: P(27) },
+                        pin: { left: P(258), top: P(21) },
                         onPress: RUN("sidebar"),
                         role: "button",
                         label: "Sidebar",
@@ -3563,7 +3622,10 @@ module.exports = plugin.defineWindow((ctx) => {
     ctx.AddSlot({
         id: "official-sidebar-spacer",
         at: "sidebar.section",
-        render: () => ui.box({ key: "ember-sidebar-spacer", w: "full", h: 54 }),
+        // The native session list is drawn above the overlay layer, so covering it is not
+        // enough: the spacer pushes it past the bottom of the window and the painted list
+        // in the overlay is the only one the user sees.
+        render: () => ui.box({ key: "ember-sidebar-spacer", w: "full", h: 660 }),
     });
 
     ctx.AddSlot({
