@@ -55,6 +55,28 @@ export EMBERCODE_DESKTOP_BIN=/path/to/opencode-desktop
 embercode
 ```
 
+### Which app binary does `embercode` start?
+
+The launcher looks for the app in this order:
+
+1. `EMBERCODE_DESKTOP_BIN`, when set.
+2. `$EMBERCODE_HOME/bin/opencode`.
+3. `opencode-desktop` on your `PATH`.
+4. `rune` on your `PATH`.
+5. `opencode` on your `PATH` (plain CLI).
+
+The EmberCode dialogs need the flag `--plugin-dir`. The launcher tests the flag
+with `--help` before it passes it. If the binary does not accept the flag, the
+app starts without the dialogs and the launcher prints a warning. In that case
+set `EMBERCODE_DESKTOP_BIN` to the desktop build:
+
+```bash
+export EMBERCODE_DESKTOP_BIN="$HOME/.local/bin/opencode-desktop"
+embercode
+```
+
+Make the setting permanent by adding that `export` line to `~/.bashrc`.
+
 A system-wide package is available via `packaging/PKGBUILD`:
 
 ```bash

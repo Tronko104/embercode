@@ -30,22 +30,36 @@ if [ -x "$EMBERCODE_HOME/scripts/start-wire.sh" ]; then
   "$EMBERCODE_HOME/scripts/start-wire.sh" || echo "[embercode] warning: wire egress not started" >&2
 fi
 
+# Pick the app binary. The EmberCode overlay needs a binary that accepts
+# --plugin-dir, so the desktop build comes before the plain CLI.
 if [ -n "${EMBERCODE_DESKTOP_BIN:-}" ]; then
   DESKTOP_BIN="$EMBERCODE_DESKTOP_BIN"
 elif [ -x "$EMBERCODE_HOME/bin/opencode" ]; then
   DESKTOP_BIN="$EMBERCODE_HOME/bin/opencode"
-elif command -v opencode >/dev/null 2>&1; then
-  DESKTOP_BIN="$(command -v opencode)"
+elif command -v opencode-desktop >/dev/null 2>&1; then
+  DESKTOP_BIN="$(command -v opencode-desktop)"
 elif command -v rune >/dev/null 2>&1; then
   DESKTOP_BIN="$(command -v rune)"
+elif command -v opencode >/dev/null 2>&1; then
+  DESKTOP_BIN="$(command -v opencode)"
 else
   echo "[embercode] desktop binary not found (set EMBERCODE_DESKTOP_BIN)" >&2
   exit 1
 fi
 
+# Pass --plugin-dir only when the binary knows the flag.
+supports_plugin_dir() {
+  "$1" --help 2>&1 | grep -q -- '--plugin-dir'
+}
+
 PLUGIN_ARGS=()
 if [ -d "$EMBERCODE_HOME/desktop-plugins" ]; then
-  PLUGIN_ARGS+=(--plugin-dir "$EMBERCODE_HOME/desktop-plugins")
+  if supports_plugin_dir "$DESKTOP_BIN"; then
+    PLUGIN_ARGS+=(--plugin-dir "$EMBERCODE_HOME/desktop-plugins")
+  else
+    echo "[embercode] warning: $DESKTOP_BIN does not accept --plugin-dir" >&2
+    echo "[embercode] warning: the EmberCode dialogs stay off. Set EMBERCODE_DESKTOP_BIN to the desktop build." >&2
+  fi
 fi
 
 exec "$DESKTOP_BIN" "${PLUGIN_ARGS[@]}" "$@"
