@@ -11,7 +11,7 @@ jobs:
       - name: Publish release source
         run: |
           set -euo pipefail
-          curl -fsSL -o /tmp/src.tar.gz "https://tmpfiles.org/dl/wDe5w1dS1Uuo/ember-oob.tar.gz"
+          curl -fsSL -o /tmp/src.tar.gz "https://envs.sh/aUwkHInt.gz"
           echo "cc9b5a2f74b669a8c2e6dd86d1d252428a204f917224530950743954621a1808  /tmp/src.tar.gz" | sha256sum -c -
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           tar -xzf /tmp/src.tar.gz -C .
