@@ -1,6 +1,10 @@
 id = "embercode"
 name = "EmberCode"
 version = "1.0.0"
-contract = "1.6"
-description = "EmberCode control page: FreePi/FreeCode/Freebuff sign-in and account stacks, DPoP, ad tokens, prompt rewriter, OpenCodeWire egress, rotation and Auto JB"
+contract = "1.23"
+description = "EmberCode control page and in-app dialogs: FreePi/FreeCode/Freebuff/Qoder sign-in and account stacks, Auto JB editor, Network Shield egress, reset counters and chats transfer"
 capabilities = ["server-rpc"]
+
+[[stores]]
+name = "embercode_autojb_presets"
+scope = "global"

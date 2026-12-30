@@ -46,6 +46,10 @@ import {
 import {
   QODER_MODELS,
   qoderCliAvailable,
+  qoderLoginCancel,
+  qoderLoginStart,
+  qoderLoginStatus,
+  qoderLogout,
   qoderPort,
   qoderStatus,
   qoderUsage,
@@ -306,6 +310,21 @@ export default Plugin.define({
         }
       }
 
+      const controlRequest = async (method: string, pathname: string, body?: any, timeoutMs = 60000) => {
+        const port = controlInfo?.port || controlApiPort()
+        const res = await fetch(`http://127.0.0.1:${port}${pathname}`, {
+          method,
+          ...(body !== undefined ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
+          signal: AbortSignal.timeout(timeoutMs),
+        })
+        const text = await res.text().catch(() => "")
+        try {
+          return JSON.parse(text)
+        } catch {
+          return { ok: false, error: text.slice(0, 200) || `HTTP ${res.status}` }
+        }
+      }
+
       await ctx.rpc.register(
         {
           id: "embercode",
@@ -327,6 +346,19 @@ export default Plugin.define({
             qoderUsage: anyMethod,
             egress: anyMethod,
             quickReset: anyMethod,
+            quickResetStatus: anyMethod,
+            providerGet: anyMethod,
+            providerAction: anyMethod,
+            qoderLogin: anyMethod,
+            qoderLoginStatus: anyMethod,
+            qoderLoginCancel: anyMethod,
+            qoderLogout: anyMethod,
+            autoJbGet: anyMethod,
+            autoJbSave: anyMethod,
+            autoJbReset: anyMethod,
+            autoJbSet: anyMethod,
+            egressAction: anyMethod,
+            chatsAction: anyMethod,
           },
           events: {},
         } as any,
@@ -442,6 +474,88 @@ export default Plugin.define({
               signal: AbortSignal.timeout(5000),
             })
             return await res.json()
+          }),
+          quickResetStatus: wrap(async () => await controlRequest("GET", "/_olliecode/quick-reset/status")),
+          providerGet: wrap(async (input) => {
+            const provider = providerFrom(input)
+            if (!["freepi", "freecode", "freebuff", "qoder"].includes(provider)) {
+              return { ok: false, error: "Unknown provider" }
+            }
+            const refresh = Boolean(input && typeof input === "object" && input.refresh)
+            return await controlRequest("GET", `/_olliecode/${provider}${refresh ? "?refresh=1" : ""}`)
+          }),
+          providerAction: wrap(async (input) => {
+            const provider = providerFrom(input)
+            const action = String((input && input.action) || "").trim().toLowerCase()
+            if (!["freepi", "freecode", "freebuff"].includes(provider)) return { ok: false, error: "Unknown provider" }
+            if (!["switch", "rotate", "remove", "logout"].includes(action)) return { ok: false, error: "Unknown action" }
+            const body: any = {}
+            if (input && typeof input === "object") {
+              if (typeof input.id === "string" && input.id) body.id = input.id
+              if (typeof input.accountId === "string" && input.accountId) body.accountId = input.accountId
+            }
+            return await controlRequest("POST", `/_olliecode/${provider}/${action}`, body)
+          }),
+          qoderLogin: wrap(async () => await qoderLoginStart()),
+          qoderLoginStatus: wrap(async () => await qoderLoginStatus()),
+          qoderLoginCancel: wrap(async () => ({ ok: true, cancelled: qoderLoginCancel() })),
+          qoderLogout: wrap(async () => await qoderLogout()),
+          autoJbGet: wrap(async () => await controlRequest("GET", "/_olliecode/abliterated/content")),
+          autoJbSave: wrap(async (input) =>
+            await controlRequest("POST", "/_olliecode/abliterated/content", { content: String((input && input.content) || "") }),
+          ),
+          autoJbReset: wrap(async () => await controlRequest("POST", "/_olliecode/abliterated/content", { reset: true })),
+          autoJbSet: wrap(async (input) => {
+            const body: any = {}
+            if (input && typeof input === "object") {
+              if (typeof input.enabled === "boolean") body.enabled = input.enabled
+              if (typeof input.alwaysAdopt === "boolean") body.alwaysAdopt = input.alwaysAdopt
+            }
+            return await controlRequest("POST", "/_olliecode/abliterated", body)
+          }),
+          egressAction: wrap(async (input) => {
+            const action = String((input && input.action) || "").trim()
+            const routes: Record<string, { method: string; path: string }> = {
+              config: { method: "POST", path: "/_olliecode/egress/config" },
+              probe: { method: "POST", path: "/_olliecode/egress/probe" },
+              rotate: { method: "POST", path: "/_olliecode/egress/rotate" },
+              nextProxy: { method: "POST", path: "/_olliecode/egress/next-proxy" },
+              warp: { method: "POST", path: "/_olliecode/egress/warp" },
+              clearBurnt: { method: "POST", path: "/_olliecode/egress/clear-burnt" },
+              clearHistory: { method: "POST", path: "/_olliecode/egress/clear-history" },
+              harvest: { method: "POST", path: "/_olliecode/egress/harvest" },
+              importProxies: { method: "POST", path: "/_olliecode/egress/import-proxies" },
+              testNode: { method: "POST", path: "/_olliecode/egress/test-node" },
+              testProxies: { method: "POST", path: "/_olliecode/egress/test-proxies" },
+              testProxiesStatus: { method: "GET", path: "/_olliecode/egress/test-proxies" },
+              cancelTests: { method: "POST", path: "/_olliecode/egress/test-proxies/cancel" },
+              exportProxies: { method: "GET", path: "/_olliecode/egress/export-proxies" },
+            }
+            const route = routes[action]
+            if (!route) return { ok: false, error: "Unknown egress action" }
+            if (route.method === "GET") {
+              const query = action === "exportProxies" && input && input.workingOnly === false ? "?workingOnly=0" : action === "exportProxies" ? "?workingOnly=1" : ""
+              return await controlRequest("GET", route.path + query, undefined, 120000)
+            }
+            const body: any = { ...(input && typeof input === "object" ? input : {}) }
+            delete body.action
+            if (action === "warp") body.action = String((input && input.warpAction) || "connect")
+            delete body.warpAction
+            return await controlRequest("POST", route.path, body, 120000)
+          }),
+          chatsAction: wrap(async (input) => {
+            const action = String((input && input.action) || "").trim()
+            if (action === "sources") return await controlRequest("GET", "/_olliecode/chats/sources")
+            const routes: Record<string, string> = {
+              export: "/_olliecode/chats/export",
+              importJson: "/_olliecode/chats/import-json",
+              importDb: "/_olliecode/chats/import-db",
+            }
+            const route = routes[action]
+            if (!route) return { ok: false, error: "Unknown chats action" }
+            const body: any = { ...(input && typeof input === "object" ? input : {}) }
+            delete body.action
+            return await controlRequest("POST", route, body, 180000)
           }),
         } as any,
       )

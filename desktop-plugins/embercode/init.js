@@ -101,6 +101,53 @@ const AURORA_DARK_V2 = Object.freeze({
     "grey-1000": "#111317",
 });
 
+// Provider dialog ids matching the reference desktop plugin.
+const PROVIDER_TITLES = { freepi: "FreePi", freecode: "FreeCode", freebuff: "Freebuff", qoder: "Qoder" };
+const PROVIDER_DIALOGS = { freepi: "fp-dialog", freecode: "fc-dialog", freebuff: "dlg-freebuff", qoder: "dlg-qoder" };
+const QODER_REFERRAL_URL = "https://qoder.com/activities?referral_code=NSRHlAJB9mOFKRuuCOtirF84VIhMGslm";
+const QODER_DEFAULT_AUTH_URL = "https://qoder.com/";
+const QODER_APPROVAL_TEXT = "Approve Qoder sign-in in your browser or Qoder desktop app, then click Refresh.";
+const PROVIDER_DESCRIPTIONS = {
+    freepi: "Stack one or more FreePi logins with automatic account rotation on limits. Sign in through the browser or connect an API key.",
+    freecode: "Stack FreeCode logins with DPoP-bound tokens and daily allowance tracking.",
+    freebuff: "Stack one or more Freebuff logins with automatic account rotation on limits.",
+};
+const MODE_LABELS = {
+    auto: "Automatic",
+    "proxy-pool": "Custom & Pool Proxies",
+    "cloudflare-warp": "Cloudflare WARP",
+    tor: "Built-in Tor",
+    direct: "Direct (Shield Off)",
+};
+const SHIELD_MODES = [
+    ["auto", "Automatic"],
+    ["proxy-pool", "Proxy Pool"],
+    ["cloudflare-warp", "Cloudflare WARP"],
+    ["tor", "Built-in Tor"],
+    ["direct", "Direct"],
+];
+
+function fmtNum(n) {
+    return typeof n === "number" && Number.isFinite(n) ? String(Math.round(n * 10) / 10) : "-";
+}
+function fmtTime(ms) {
+    try {
+        return new Date(Number(ms)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    } catch (_) {
+        return "";
+    }
+}
+function fmtDate(value) {
+    try {
+        if (value === null || value === undefined || value === "") return "";
+        const d = typeof value === "number" ? new Date(value) : new Date(String(value));
+        if (Number.isNaN(d.getTime())) return String(value);
+        return d.toLocaleString();
+    } catch (_) {
+        return String(value);
+    }
+}
+
 module.exports = plugin.defineWindow((ctx) => {
     const Server = ctx.GetService("Server");
     const Layout = ctx.GetService("Layout");
@@ -110,11 +157,28 @@ module.exports = plugin.defineWindow((ctx) => {
     const Tabs = ctx.GetService("Tabs");
     const Toast = ctx.GetService("Toast");
     const Popover = ctx.GetService("Popover");
+    let Dialog = null;
+    try {
+        Dialog = ctx.GetService("Dialog");
+    } catch (_) {}
     let System = null;
     try {
         System = ctx.GetService("System");
     } catch (_) {}
+    let Store = null;
+    try {
+        Store = ctx.GetService("Store");
+    } catch (_) {}
     const changed = ctx.CreateSignal();
+    // Host-owned text fields. Fixed setup order keeps each handle stable across hot reloads.
+    const freepiTokenEditor = ctx.CreateEditor("");
+    const autoJbEditor = ctx.CreateEditor("");
+    const proxyBulkEditor = ctx.CreateEditor("");
+    const chatPathEditor = ctx.CreateEditor("");
+    let autoJbPresetStore = null;
+    try {
+        if (Store && typeof Store.Value === "function") autoJbPresetStore = Store.Value("embercode_autojb_presets", []);
+    } catch (_) {}
     const state = {
         disposed: false,
         loaded: false,
@@ -128,7 +192,26 @@ module.exports = plugin.defineWindow((ctx) => {
         loginProvider: "",
         loginInfo: null,
         loginSeq: 0,
+        loginBusy: false,
+        loginNotice: "",
         notice: "",
+        qoder: { active: false, busy: false, authUrl: "", message: "", seq: 0, expiresAt: 0, cliAvailable: true },
+        providers: {},
+        providerLoading: {},
+        providerError: {},
+        autoJb: null,
+        autoJbLoading: false,
+        autoJbError: "",
+        autoJbSaved: "",
+        autoJbFallbackPresets: [],
+        egress: null,
+        egressLoading: false,
+        egressError: "",
+        egressNotice: "",
+        egressBusy: "",
+        chats: { sources: null, loading: false, error: "", notice: "", lastExport: null, busy: "" },
+        resetBusy: false,
+        resetNotice: "",
     };
 
     async function refresh() {
@@ -208,249 +291,1020 @@ module.exports = plugin.defineWindow((ctx) => {
         } catch (_) {}
     }
 
-    function scheduleLoginPoll(provider, expiresAt, seq) {
-        if (state.disposed || state.loginSeq !== seq) return;
-        task.spawn(async () => {
-            const payload = await rpcCall("loginPoll", { provider });
-            if (state.disposed || state.loginSeq !== seq) return;
-            if (payload.status === "waiting" || payload.status === "idle") {
-                const deadline = expiresAt ? Date.parse(expiresAt) : Date.now() + 900000;
-                if (Date.now() < deadline) task.delay(3, () => scheduleLoginPoll(provider, expiresAt, seq));
-                else {
-                    state.loginProvider = "";
-                    state.loginInfo = null;
-                    state.loginSeq += 1;
-                    changed.Fire();
-                    if (Toast) Toast.Error("EmberCode", provider + " login expired");
-                }
-                return;
-            }
-            state.loginProvider = "";
-            state.loginInfo = null;
-            state.loginSeq += 1;
-            if (payload.status === "connected") {
-                if (Toast) Toast.Success("EmberCode", provider + " connected");
-            } else if (payload.status === "denied") {
-                if (Toast) Toast.Error("EmberCode", provider + ": " + (payload.error || "sign-in denied"));
-            } else if (payload.status === "expired") {
-                if (Toast) Toast.Error("EmberCode", provider + " login expired");
-            }
-            await refresh();
-            changed.Fire();
-        });
+    function toastSuccess(title, message) {
+        try {
+            if (Toast && typeof Toast.Success === "function") Toast.Success("EmberCode", title ? title + ": " + message : message);
+        } catch (_) {}
     }
 
-    async function startLogin(provider) {
-        if (state.action) return;
-        state.action = "login:" + provider;
-        state.notice = "";
-        changed.Fire();
-        const payload = await rpcCall("loginStart", { provider });
-        state.action = "";
-        if (!payload || payload.ok === false || !payload.loginUrl) {
-            if (Toast) Toast.Error("EmberCode", provider + ": " + ((payload && payload.error) || "could not start login"));
-            changed.Fire();
-            return;
-        }
-        state.loginSeq += 1;
-        const seq = state.loginSeq;
-        state.loginProvider = provider;
-        state.loginInfo = payload;
-        openExternal(payload.loginUrl);
-        if (Toast) {
-            Toast.Success(
-                "EmberCode",
-                provider + (payload.userCode ? ": code " + payload.userCode : ": continue in the browser")
-            );
-        }
-        changed.Fire();
-        scheduleLoginPoll(provider, payload.expiresAt, seq);
+    function toastError(title, message) {
+        try {
+            if (Toast && typeof Toast.Error === "function") Toast.Error("EmberCode", title ? title + ": " + message : message);
+        } catch (_) {}
     }
 
-    async function cancelLogin() {
-        const provider = state.loginProvider;
-        if (!provider) return;
-        state.loginSeq += 1;
-        state.loginProvider = "";
-        state.loginInfo = null;
-        await rpcCall("loginCancel", { provider });
-        changed.Fire();
-    }
-
-    async function accountAction(method, provider, extra) {
-        if (state.action) return;
-        state.action = method + ":" + provider;
-        changed.Fire();
-        const payload = await rpcCall(method, Object.assign({ provider }, extra || {}));
-        state.action = "";
-        if (payload && payload.ok === false) {
-            if (Toast) Toast.Error("EmberCode", provider + ": " + (payload.error || "action failed"));
-        } else if (Toast) {
-            if (method === "accountRotate") {
-                if (payload && payload.rotated) {
-                    Toast.Success("EmberCode", provider + ": switched to " + ((payload.to && (payload.to.email || payload.to.label)) || "next account"));
-                } else {
-                    Toast.Error("EmberCode", provider + ": no other ready account");
-                }
-            } else if (method === "accountLogout") {
-                Toast.Success("EmberCode", provider + " signed out");
-            }
-        }
-        await refresh();
-        changed.Fire();
-    }
-
-    async function fetchAdToken() {
-        if (state.action) return;
-        state.action = "ad-token";
-        changed.Fire();
-        const payload = await rpcCall("adToken", {});
-        state.action = "";
-        if (payload && payload.ok) {
-            if (Toast) Toast.Success("EmberCode", "Ad token ready: " + (payload.tokenPreview || "received"));
-        } else if (Toast) {
-            Toast.Error("EmberCode", "Ad token: " + ((payload && payload.error) || "unavailable"));
-        }
-        await refresh();
-        changed.Fire();
+    // Feed editor typing into the plugin signal so buttons and counters stay in sync.
+    for (const editor of [freepiTokenEditor, autoJbEditor, proxyBulkEditor, chatPathEditor]) {
+        try {
+            editor.Changed.Connect(() => {
+                if (!state.disposed) changed.Fire();
+            });
+        } catch (_) {}
     }
 
     ctx.Disposing.Connect(() => {
         state.disposed = true;
+        state.qoder.seq += 1;
+        state.loginSeq += 1;
     });
 
     poll();
+
+    // ---- Shared helpers ----------------------------------------------------------------
 
     function loadingText() {
         if (state.error && !state.status) return "Status unavailable (" + String(state.error).slice(0, 40) + ")";
         return state.loaded ? "No status from the EmberCode server plugin." : "Loading...";
     }
 
-    function renderPage(v) {
-        // Touch the signal so the settings surface re-renders when status changes.
+    function providerConnected(provider) {
+        const s = state.status;
+        if (!s) return false;
+        if (provider === "qoder") return Boolean(s.qoderConnected);
+        if (provider === "freepi") return Boolean(s.freepiConnected);
+        if (provider === "freecode") return Boolean(s.freecodeConnected);
+        return Boolean(s.freebuffConnected);
+    }
+
+    function activeProviderCount() {
+        return ["freepi", "freecode", "freebuff", "qoder"].filter((provider) => providerConnected(provider)).length;
+    }
+
+    function providerSummaryText(provider) {
+        const s = state.status;
+        if (!s) return loadingText();
+        if (provider === "qoder") {
+            const q = s.qoder || null;
+            if (q && q.connected) return "Connected" + (q.account ? " · " + q.account : "");
+            const data = state.providers.qoder;
+            if (data && data.connected) return "Connected" + (data.account ? " · " + data.account : "");
+            return "Not signed in";
+        }
+        const summary = s.accounts ? s.accounts[provider] : null;
+        if (!summary) return "Status unavailable";
+        const active = Array.isArray(summary.accounts) ? summary.accounts.find((a) => a.active) : null;
+        const label = active ? active.email || active.handle || active.label || active.id : "";
+        return (
+            (providerConnected(provider) ? "Connected" : "Not signed in") +
+            (summary.stackCount ? ` · ${summary.stackCount} account${summary.stackCount === 1 ? "" : "s"}` : "") +
+            (label ? " · " + label : "")
+        );
+    }
+
+    function popoverDetail(provider) {
+        const s = state.status;
+        const data = state.providers[provider] || null;
+        if (provider === "qoder") {
+            const connected = data ? Boolean(data.connected) : Boolean(s && s.qoderConnected);
+            if (!connected) return "Not signed in";
+            const label = (data && data.account) || (s && s.qoder && s.qoder.account) || "Connected";
+            const usage = data && data.usage ? data.usage : s && s.qoderUsage ? s.qoderUsage : null;
+            if (usage && typeof usage.percentage === "number") return `${label} · ${usage.percentage}% credits used`;
+            if (usage && usage.remaining != null) return `${label} · ${fmtNum(usage.remaining)} credits left`;
+            return label;
+        }
+        if (!s) return loadingText();
+        const summary = s.accounts ? s.accounts[provider] : null;
+        if (!summary) return "Status unavailable";
+        if (!providerConnected(provider)) return "Not signed in";
+        const active = (summary.accounts || []).find((a) => a.active);
+        const label = active ? active.email || active.handle || active.label || active.id : "";
+        const usage = data ? usageLines(provider, data)[0] : "";
+        return [label || "Connected", summary.stackCount > 1 ? `${summary.stackCount} accounts` : "", usage || ""].filter(Boolean).join(" · ");
+    }
+
+    function usageLines(provider, data) {
+        const lines = [];
+        if (!data || !data.connected) return lines;
+        if (provider === "freebuff") {
+            const q = data.quota;
+            if (q) {
+                if (q.hoursRemaining != null || q.hoursLimit != null) {
+                    lines.push(`Daily hours: ${fmtNum(q.hoursRemaining)}h left of ${fmtNum(q.hoursLimit)}h`);
+                }
+                if (q.freebucksRemaining != null || q.freebucksLimit != null) {
+                    lines.push(`Daily Freebucks: ${fmtNum(q.freebucksRemaining)} left of ${fmtNum(q.freebucksLimit)}`);
+                }
+                if (q.freeWindowsDayLimit != null) {
+                    lines.push(`Daily windows: ${q.freeWindowsDayUsed != null ? q.freeWindowsDayUsed : 0} / ${q.freeWindowsDayLimit}`);
+                }
+                if (q.resetAt) lines.push("Resets: " + fmtDate(q.resetAt));
+                if (q.sessionStatus) lines.push("Session: " + q.sessionStatus);
+                if (typeof q.hoursRemaining === "number" && q.hoursRemaining <= 0) {
+                    lines.push("Active account daily hours reached — rotate to the next stacked account or add another login.");
+                }
+            } else {
+                lines.push("No quota reported yet; click Refresh.");
+            }
+        } else if (provider === "freepi") {
+            const u = data.usage;
+            if (u) {
+                if (u.dailyRemainingPct != null) lines.push(`${u.dailyRemainingPct}% left today`);
+                if (u.remainingCreditsToday != null && u.allowanceCredits != null) {
+                    lines.push(`Credits: ${fmtNum(u.remainingCreditsToday)} / ${fmtNum(u.allowanceCredits)} left`);
+                }
+                if (u.tier) lines.push("Plan: " + u.tier);
+                if (u.refillAt) lines.push("Refills: " + fmtDate(u.refillAt));
+            } else {
+                lines.push("Usage is reported for browser/JWT accounts; API keys are connected without credits.");
+            }
+        } else if (provider === "freecode") {
+            const u = data.usage;
+            if (u) {
+                if (u.dailyRemainingPct != null) lines.push(`${u.dailyRemainingPct}% left today`);
+                if (u.dailyResetAt) lines.push("Resets: " + fmtDate(u.dailyResetAt));
+            } else {
+                lines.push("No usage reported yet; click Refresh.");
+            }
+        }
+        return lines;
+    }
+
+    function providerModels(data) {
+        if (!data || !Array.isArray(data.models) || data.models.length === 0) return [];
+        return data.models.map((m) => m && (m.name || m.id)).filter(Boolean);
+    }
+
+    // ---- Dialog open/close ---------------------------------------------------------------
+
+    function openDialog(id, data) {
         try {
-            changed.Version();
+            if (Popover && typeof Popover.Close === "function") Popover.Close();
         } catch (_) {}
+        try {
+            if (Dialog && typeof Dialog.Open === "function") Dialog.Open(id, data || {});
+        } catch (_) {}
+        if (id === PROVIDER_DIALOGS.freepi) spawnLoadProvider("freepi", false);
+        else if (id === PROVIDER_DIALOGS.freecode) spawnLoadProvider("freecode", false);
+        else if (id === PROVIDER_DIALOGS.freebuff) spawnLoadProvider("freebuff", false);
+        else if (id === PROVIDER_DIALOGS.qoder) spawnLoadProvider("qoder", false);
+        else if (id === "dlg-autojb") spawnLoadAutoJb();
+        else if (id === "dlg-shield") spawnLoadEgress();
+        else if (id === "chats-dlg") spawnLoadChatsSources();
+    }
+
+    function closeDialog() {
+        try {
+            if (Dialog && typeof Dialog.Close === "function") Dialog.Close();
+        } catch (_) {}
+    }
+
+    async function confirmDialog(spec, fallback) {
+        try {
+            if (Dialog && typeof Dialog.ConfirmAsync === "function") {
+                const result = await Dialog.ConfirmAsync(spec);
+                return result === true;
+            }
+        } catch (_) {}
+        return fallback === undefined ? true : fallback;
+    }
+
+    // ---- Provider data / account actions --------------------------------------------------
+
+    function spawnLoadProvider(provider, refreshFlag) {
+        task.spawn(async () => {
+            await loadProvider(provider, Boolean(refreshFlag));
+        });
+    }
+
+    async function loadProvider(provider, refreshFlag) {
+        if (!provider) return null;
+        state.providerLoading[provider] = true;
+        changed.Fire();
+        const payload = await rpcCall("providerGet", { provider, refresh: Boolean(refreshFlag) });
+        state.providerLoading[provider] = false;
+        if (payload && payload.ok !== false && typeof payload === "object") {
+            state.providers[provider] = payload;
+            state.providerError[provider] = "";
+        } else {
+            state.providerError[provider] = (payload && payload.error) || "Could not load " + PROVIDER_TITLES[provider] + " status.";
+        }
+        changed.Fire();
+        return payload;
+    }
+
+    async function providerAction(action, provider, extra) {
+        if (state.action) return null;
+        state.action = action + ":" + provider;
+        changed.Fire();
+        const payload = await rpcCall("providerAction", Object.assign({ provider, action }, extra || {}));
+        state.action = "";
+        if (!payload || payload.ok === false) {
+            toastError(PROVIDER_TITLES[provider], (payload && payload.error) || action + " failed");
+        } else {
+            if (action === "rotate") {
+                const to = payload.toEmail || payload.email;
+                toastSuccess(PROVIDER_TITLES[provider], "switched to " + (to || "next account"));
+            } else if (action === "switch") {
+                toastSuccess(PROVIDER_TITLES[provider], "switched account");
+            } else if (action === "remove") {
+                toastSuccess(PROVIDER_TITLES[provider], "account removed");
+            } else if (action === "logout") {
+                toastSuccess(PROVIDER_TITLES[provider], "signed out");
+            }
+        }
+        await loadProvider(provider, true);
+        await refresh();
+        changed.Fire();
+        return payload;
+    }
+
+    async function confirmRemoveAccount(provider, account) {
+        const label = account.email || account.handle || account.label || account.id;
+        const ok = await confirmDialog(
+            {
+                title: "Remove " + PROVIDER_TITLES[provider] + " account",
+                body: "Remove " + label + " from the stacked accounts?",
+                confirmLabel: "Remove",
+                cancelLabel: "Cancel",
+                destructive: true,
+            },
+            true
+        );
+        if (!ok) return;
+        await providerAction("remove", provider, { accountId: account.id });
+    }
+
+    async function confirmLogoutAll(provider) {
+        const ok = await confirmDialog(
+            {
+                title: "Sign out all " + PROVIDER_TITLES[provider] + " accounts",
+                body: "Disconnect every stacked " + PROVIDER_TITLES[provider] + " login on this machine?",
+                confirmLabel: "Sign out all",
+                cancelLabel: "Cancel",
+                destructive: true,
+            },
+            true
+        );
+        if (!ok) return;
+        await providerAction("logout", provider, {});
+    }
+
+    // ---- Provider sign-in flows (FreePi / FreeCode / Freebuff) ----------------------------
+
+    async function finishLogin(provider, payload) {
+        state.loginSeq += 1;
+        state.loginProvider = "";
+        state.loginInfo = null;
+        state.loginNotice = "";
+        const title = PROVIDER_TITLES[provider] || provider;
+        if (payload && payload.status === "connected") {
+            toastSuccess(title, "connected" + (payload.email ? ": " + payload.email : ""));
+        } else if (payload && payload.status === "denied") {
+            toastError(title, payload.error || "sign-in denied");
+        } else if (payload && payload.status === "expired") {
+            toastError(title, "login expired");
+        }
+        if (provider) await loadProvider(provider, true);
+        await refresh();
+        changed.Fire();
+    }
+
+    function scheduleLoginPoll(provider, expiresAt, seq) {
+        if (state.disposed || state.loginSeq !== seq || state.loginProvider !== provider) return;
+        task.spawn(async () => {
+            const payload = await rpcCall("loginPoll", { provider });
+            if (state.disposed || state.loginSeq !== seq || state.loginProvider !== provider) return;
+            if (payload && (payload.status === "waiting" || payload.status === "idle")) {
+                if (payload.userCode && state.loginInfo && !state.loginInfo.userCode) {
+                    state.loginInfo = Object.assign({}, state.loginInfo, { userCode: payload.userCode });
+                }
+                const deadline = expiresAt ? Date.parse(expiresAt) : Date.now() + 900000;
+                if (Date.now() < deadline) task.delay(3, () => scheduleLoginPoll(provider, expiresAt, seq));
+                else await finishLogin(provider, { status: "expired" });
+                changed.Fire();
+                return;
+            }
+            await finishLogin(provider, payload || { status: "expired" });
+        });
+    }
+
+    async function startLogin(provider) {
+        if (state.loginBusy) return;
+        if (!PROVIDER_TITLES[provider] || provider === "qoder") return;
+        state.loginBusy = true;
+        state.loginProvider = provider;
+        state.loginInfo = null;
+        state.loginNotice = "";
+        state.action = "login:" + provider;
+        changed.Fire();
+        const payload = await rpcCall("loginStart", { provider });
+        state.loginBusy = false;
+        state.action = "";
+        if (!payload || payload.ok === false || !payload.loginUrl) {
+            state.loginProvider = "";
+            toastError(PROVIDER_TITLES[provider], (payload && payload.error) || "could not start login");
+            changed.Fire();
+            return;
+        }
+        state.loginSeq += 1;
+        const seq = state.loginSeq;
+        state.loginInfo = payload;
+        openExternal(payload.loginUrl);
+        if (payload.userCode && provider === "freecode") {
+            toastSuccess("FreeCode", "confirm code " + payload.userCode + " on freecode.sh");
+        }
+        changed.Fire();
+        scheduleLoginPoll(provider, payload.expiresAt, seq);
+    }
+
+    async function pollLoginNow(provider) {
+        if (state.loginProvider !== provider) return;
+        const payload = await rpcCall("loginPoll", { provider });
+        if (payload && (payload.status === "waiting" || payload.status === "idle")) {
+            if (payload.userCode && state.loginInfo) {
+                state.loginInfo = Object.assign({}, state.loginInfo, { userCode: payload.userCode });
+            }
+            state.loginNotice = "Still waiting for approval in the browser…";
+            changed.Fire();
+            return;
+        }
+        await finishLogin(provider, payload || { status: "expired" });
+    }
+
+    async function cancelLogin() {
+        const provider = state.loginProvider;
+        state.loginSeq += 1;
+        state.loginProvider = "";
+        state.loginInfo = null;
+        state.loginNotice = "";
+        if (provider) await rpcCall("loginCancel", { provider });
+        changed.Fire();
+    }
+
+    async function connectFreepiToken() {
+        if (state.action) return;
+        const token = freepiTokenEditor.Text().trim();
+        if (!token) {
+            toastError("FreePi", "paste an API key or token first");
+            return;
+        }
+        state.action = "token:freepi";
+        changed.Fire();
+        const payload = await rpcCall("loginToken", { provider: "freepi", token });
+        state.action = "";
+        if (!payload || payload.ok === false) {
+            state.providerError.freepi = (payload && payload.error) || "FreePi rejected that token.";
+            toastError("FreePi", state.providerError.freepi);
+        } else {
+            freepiTokenEditor.SetText("");
+            state.providerError.freepi = "";
+            toastSuccess("FreePi", "connected" + (payload.email ? ": " + payload.email : ""));
+            await loadProvider("freepi", true);
+            await refresh();
+        }
+        changed.Fire();
+    }
+
+    // ---- Qoder sign-in / account actions --------------------------------------------------
+
+    function scheduleQoderPoll(seq, expiresAt) {
+        if (state.disposed || state.qoder.seq !== seq || !state.qoder.active) return;
+        task.spawn(async () => {
+            const payload = await rpcCall("qoderLoginStatus", {});
+            if (state.disposed || state.qoder.seq !== seq || !state.qoder.active) return;
+            if (payload && payload.authUrl) state.qoder.authUrl = payload.authUrl;
+            if (payload && payload.status === "connected") {
+                state.qoder.seq += 1;
+                state.qoder.active = false;
+                state.qoder.busy = false;
+                toastSuccess("Qoder", "connected" + (payload.account ? ": " + payload.account : ""));
+                await loadProvider("qoder", true);
+                await refresh();
+                changed.Fire();
+                return;
+            }
+            if (payload && payload.status === "expired") {
+                state.qoder.seq += 1;
+                state.qoder.active = false;
+                state.qoder.busy = false;
+                toastError("Qoder", "sign-in timed out");
+                changed.Fire();
+                return;
+            }
+            const deadline = expiresAt || state.qoder.expiresAt || Date.now() + 600000;
+            if (Date.now() < deadline) {
+                changed.Fire();
+                task.delay(3, () => scheduleQoderPoll(seq, deadline));
+                return;
+            }
+            state.qoder.seq += 1;
+            state.qoder.active = false;
+            state.qoder.busy = false;
+            toastError("Qoder", "sign-in timed out");
+            changed.Fire();
+        });
+    }
+
+    async function startQoderLogin() {
+        if (state.qoder.busy) return;
+        state.qoder.busy = true;
+        state.qoder.active = false;
+        changed.Fire();
+        const payload = await rpcCall("qoderLogin", {});
+        state.qoder.busy = false;
+        if (!payload || payload.ok === false) {
+            toastError("Qoder", (payload && payload.error) || "could not start sign-in");
+            state.qoder.active = false;
+            changed.Fire();
+            return;
+        }
+        if (payload.status === "connected") {
+            state.qoder.active = false;
+            toastSuccess("Qoder", "connected" + (payload.account ? ": " + payload.account : ""));
+            await loadProvider("qoder", true);
+            await refresh();
+            changed.Fire();
+            return;
+        }
+        state.qoder.seq += 1;
+        state.qoder.active = true;
+        state.qoder.authUrl = payload.authUrl || QODER_DEFAULT_AUTH_URL;
+        state.qoder.message = payload.message || QODER_APPROVAL_TEXT;
+        state.qoder.cliAvailable = payload.cliAvailable !== false;
+        state.qoder.expiresAt = Date.now() + 600000;
+        openExternal(state.qoder.authUrl);
+        changed.Fire();
+        if (state.qoder.cliAvailable) scheduleQoderPoll(state.qoder.seq, state.qoder.expiresAt);
+    }
+
+    async function refreshQoder() {
+        if (state.qoder.active && state.qoder.cliAvailable) {
+            const payload = await rpcCall("qoderLoginStatus", {});
+            if (payload && payload.authUrl) state.qoder.authUrl = payload.authUrl;
+            if (payload && payload.status === "connected") {
+                state.qoder.seq += 1;
+                state.qoder.active = false;
+                state.qoder.busy = false;
+                toastSuccess("Qoder", "connected" + (payload.account ? ": " + payload.account : ""));
+                await loadProvider("qoder", true);
+                await refresh();
+                changed.Fire();
+                return;
+            }
+            if (payload && (payload.status === "expired" || payload.status === "idle")) {
+                state.qoder.seq += 1;
+                state.qoder.active = false;
+                state.qoder.busy = false;
+                if (payload.status === "expired") toastError("Qoder", "sign-in timed out");
+            }
+        }
+        await loadProvider("qoder", true);
+        await refresh();
+        changed.Fire();
+    }
+
+    async function cancelQoderLogin() {
+        state.qoder.seq += 1;
+        state.qoder.active = false;
+        state.qoder.busy = false;
+        await rpcCall("qoderLoginCancel", {});
+        changed.Fire();
+    }
+
+    async function logoutQoder() {
+        if (state.qoder.busy) return;
+        state.qoder.busy = true;
+        changed.Fire();
+        const payload = await rpcCall("qoderLogout", {});
+        state.qoder.busy = false;
+        state.qoder.active = false;
+        state.qoder.seq += 1;
+        if (!payload || payload.ok === false) {
+            toastError("Qoder", (payload && payload.error) || "sign out failed");
+        } else if (payload.connected) {
+            toastSuccess("Qoder", "still signed in" + (payload.account ? ": " + payload.account : ""));
+        } else {
+            toastSuccess("Qoder", "signed out");
+        }
+        await loadProvider("qoder", true);
+        await refresh();
+        changed.Fire();
+    }
+
+    async function switchQoderAccount() {
+        if (state.qoder.busy) return;
+        const ok = await confirmDialog(
+            {
+                title: "Switch Qoder account",
+                body: "Sign out the current Qoder account and start a new sign-in?",
+                confirmLabel: "Switch account",
+                cancelLabel: "Cancel",
+            },
+            true
+        );
+        if (!ok) return;
+        await logoutQoder();
+        await startQoderLogin();
+    }
+
+    function openQoderSignIn() {
+        openDialog(PROVIDER_DIALOGS.qoder);
+        return startQoderLogin();
+    }
+
+    // ---- Auto JB -------------------------------------------------------------------------
+
+    function spawnLoadAutoJb() {
+        task.spawn(async () => {
+            await loadAutoJb();
+        });
+    }
+
+    async function loadAutoJb() {
+        state.autoJbLoading = true;
+        state.autoJbError = "";
+        changed.Fire();
+        const payload = await rpcCall("autoJbGet", {});
+        state.autoJbLoading = false;
+        if (payload && payload.ok !== false && typeof payload.content === "string") {
+            state.autoJb = payload;
+            autoJbEditor.SetText(payload.content);
+        } else {
+            state.autoJbError = (payload && payload.error) || "Could not load Auto JB instructions.";
+        }
+        changed.Fire();
+    }
+
+    async function saveAutoJb(reset) {
+        if (state.action) return;
+        state.action = reset ? "autojb:reset" : "autojb:save";
+        state.autoJbError = "";
+        state.autoJbSaved = "";
+        changed.Fire();
+        const payload = await rpcCall(reset ? "autoJbReset" : "autoJbSave", reset ? {} : { content: autoJbEditor.Text() });
+        state.action = "";
+        if (!payload || payload.ok === false) {
+            state.autoJbError = (payload && payload.error) || "Could not save Auto JB instructions.";
+            toastError("Auto JB", state.autoJbError);
+            changed.Fire();
+            return;
+        }
+        state.autoJbSaved = reset ? "Default instructions restored" : "Instructions saved";
+        toastSuccess("Auto JB", state.autoJbSaved);
+        await loadAutoJb();
+        await refresh();
+        changed.Fire();
+    }
+
+    async function saveAutoJbAndEnable() {
+        if (state.action) return;
+        state.action = "autojb:save-enable";
+        state.autoJbError = "";
+        state.autoJbSaved = "";
+        changed.Fire();
+        const saved = await rpcCall("autoJbSave", { content: autoJbEditor.Text() });
+        if (!saved || saved.ok === false) {
+            state.action = "";
+            state.autoJbError = (saved && saved.error) || "Could not save Auto JB instructions.";
+            toastError("Auto JB", state.autoJbError);
+            changed.Fire();
+            return;
+        }
+        const enabled = await rpcCall("autoJbSet", { enabled: true });
+        state.action = "";
+        if (!enabled || enabled.ok === false) {
+            state.autoJbError = (enabled && enabled.error) || "Could not enable Auto JB.";
+            toastError("Auto JB", state.autoJbError);
+            changed.Fire();
+            return;
+        }
+        state.autoJbSaved = "Instructions saved and Auto JB enabled";
+        toastSuccess("Auto JB", "instructions saved and enabled");
+        await loadAutoJb();
+        await refresh();
+        changed.Fire();
+    }
+
+    async function setAutoJbEnabled(enabled) {
+        if (state.action) return;
+        state.action = "autojb:set";
+        changed.Fire();
+        const payload = await rpcCall("autoJbSet", { enabled: Boolean(enabled) });
+        state.action = "";
+        if (!payload || payload.ok === false) {
+            toastError("Auto JB", (payload && payload.error) || "could not update");
+        } else {
+            if (state.autoJb) state.autoJb = Object.assign({}, state.autoJb, { enabled: Boolean(enabled) });
+            toastSuccess("Auto JB", enabled ? "enabled" : "disabled");
+        }
+        await refresh();
+        changed.Fire();
+    }
+
+    async function setAutoJbAlwaysAdopt(value) {
+        if (state.action) return;
+        state.action = "autojb:adopt";
+        changed.Fire();
+        const payload = await rpcCall("autoJbSet", { alwaysAdopt: Boolean(value) });
+        state.action = "";
+        if (!payload || payload.ok === false) {
+            toastError("Auto JB", (payload && payload.error) || "could not update");
+        } else {
+            if (state.autoJb) state.autoJb = Object.assign({}, state.autoJb, { alwaysAdopt: Boolean(value) });
+            toastSuccess("Auto JB", value ? "Always adopt enabled" : "Always adopt disabled");
+        }
+        await refresh();
+        changed.Fire();
+    }
+
+    async function toggleAutoJb() {
+        const current = state.autoJb ? Boolean(state.autoJb.enabled) : Boolean(state.status && state.status.autoJb);
+        await setAutoJbEnabled(!current);
+    }
+
+    function autoJbPresets() {
+        try {
+            if (autoJbPresetStore) {
+                const value = autoJbPresetStore.Get();
+                if (Array.isArray(value)) {
+                    return value.filter((p) => p && typeof p.name === "string" && typeof p.content === "string");
+                }
+            }
+        } catch (_) {}
+        return state.autoJbFallbackPresets;
+    }
+
+    function setAutoJbPresets(list) {
+        if (autoJbPresetStore) {
+            try {
+                autoJbPresetStore.Set(list);
+                return;
+            } catch (_) {}
+        }
+        state.autoJbFallbackPresets = list;
+        changed.Fire();
+    }
+
+    function loadPresetIntoEditor(preset) {
+        if (!preset) return;
+        autoJbEditor.SetText(preset.content);
+        state.autoJbSaved = "Loaded preset: " + preset.name;
+        changed.Fire();
+    }
+
+    function deleteAutoJbPreset(name) {
+        setAutoJbPresets(autoJbPresets().filter((p) => p.name !== name));
+        state.autoJbSaved = "Preset deleted: " + name;
+        changed.Fire();
+    }
+
+    async function saveAutoJbPreset() {
+        let name = "";
+        try {
+            if (Dialog && typeof Dialog.PromptAsync === "function") {
+                name = await Dialog.PromptAsync({
+                    title: "Save Auto JB preset",
+                    body: "Preset name",
+                    placeholder: "e.g. Research Bench, Coding Strict",
+                    confirmLabel: "Save",
+                    cancelLabel: "Cancel",
+                });
+            }
+        } catch (_) {}
+        name = String(name || "").trim();
+        if (!name) return;
+        const list = autoJbPresets().filter((p) => p.name !== name);
+        list.push({ name, content: autoJbEditor.Text() });
+        setAutoJbPresets(list);
+        state.autoJbSaved = "Preset saved: " + name;
+        changed.Fire();
+    }
+
+    // ---- Network Shield / egress ---------------------------------------------------------
+
+    function spawnLoadEgress() {
+        task.spawn(async () => {
+            await loadEgress();
+        });
+    }
+
+    async function loadEgress() {
+        state.egressLoading = true;
+        state.egressError = "";
+        changed.Fire();
+        const payload = await rpcCall("egress", {});
+        state.egressLoading = false;
+        if (payload && payload.ok !== false && payload.config) {
+            state.egress = payload;
+            state.egressError = "";
+        } else {
+            state.egressError = (payload && payload.error) || "Could not read Network Shield state.";
+        }
+        changed.Fire();
+    }
+
+    async function runEgress(action, input, notice) {
+        if (state.egressBusy) return null;
+        state.egressBusy = action;
+        state.egressNotice = "";
+        changed.Fire();
+        const payload = await rpcCall("egressAction", Object.assign({ action }, input || {}));
+        state.egressBusy = "";
+        if (!payload || payload.ok === false) {
+            const message = (payload && (payload.detail || payload.error)) || action + " failed";
+            state.egressNotice = message;
+            toastError("Network Shield", message);
+        } else {
+            const message = typeof notice === "function" ? notice(payload) : notice || "Done";
+            if (message) {
+                state.egressNotice = message;
+                toastSuccess("Network Shield", message);
+            }
+        }
+        await loadEgress();
+        await refresh();
+        changed.Fire();
+        return payload;
+    }
+
+    function setShieldMode(mode) {
+        return runEgress(
+            "config",
+            { mode, activeMethod: mode === "auto" ? "direct" : mode, enabled: mode !== "direct" },
+            "Mode: " + (MODE_LABELS[mode] || mode)
+        );
+    }
+
+    function rotateIpNow() {
+        return runEgress("rotate", { manual: true, reason: "manual" }, (payload) =>
+            payload && payload.toIp ? "Switched IP to " + payload.toIp : payload && payload.detail ? payload.detail : "IP rotated"
+        );
+    }
+
+    function probeEgressNow(method) {
+        return runEgress("probe", { method }, (payload) => {
+            const probe = payload && payload.probe ? payload.probe : null;
+            if (!probe) return "Connection tested";
+            if (probe.ok === false) return probe.error || "Connection test failed";
+            return "Connected" + (probe.ip ? " · IP " + probe.ip : "") + (probe.country ? " · " + probe.country : "") + (probe.latencyMs != null ? " · " + probe.latencyMs + " ms" : "");
+        });
+    }
+
+    function connectWarpNow() {
+        return runEgress("warp", { warpAction: "connect" }, "WARP connect requested");
+    }
+
+    function disconnectWarpNow() {
+        return runEgress("warp", { warpAction: "disconnect" }, "WARP disconnect requested");
+    }
+
+    function clearBurntNow() {
+        return runEgress("clearBurnt", {}, "Cooldown / burnt cache cleared");
+    }
+
+    function clearHistoryNow() {
+        return runEgress("clearHistory", {}, "Rotation history cleared");
+    }
+
+    function testProxiesNow() {
+        return runEgress("testProxies", { concurrency: 2, pruneDead: false }, "Proxy test started (max 2 at once)");
+    }
+
+    function cancelProxyTestsNow() {
+        return runEgress("cancelTests", {}, "Proxy test cancelled");
+    }
+
+    function importProxiesNow() {
+        const text = proxyBulkEditor.Text().trim();
+        if (!text) {
+            toastError("Network Shield", "paste one proxy per line first");
+            return Promise.resolve(null);
+        }
+        return runEgress("importProxies", { text }, (payload) => {
+            if (payload && payload.ok !== false) {
+                proxyBulkEditor.SetText("");
+                return `Proxies imported: ${payload.added || 0} added, ${payload.updated || 0} updated, ${payload.skipped || 0} skipped`;
+            }
+            return payload && payload.error ? payload.error : "Proxy import failed";
+        });
+    }
+
+    // ---- Reset counters -------------------------------------------------------------------
+
+    async function confirmResetCounters() {
+        if (state.resetBusy) return;
+        const ok = await confirmDialog(
+            {
+                title: "Reset Counters",
+                body: "Reset Qoder, Freebuff & FreeCode local usage counters/cooldowns and rotate exit IP?",
+                confirmLabel: "Reset & Rotate",
+                cancelLabel: "Cancel",
+            },
+            true
+        );
+        if (!ok) return;
+        state.resetBusy = true;
+        state.resetNotice = "";
+        changed.Fire();
+        const limits = await rpcCall("resetLimits", {});
+        const quick = await rpcCall("quickReset", {});
+        const rotatePayload = await rpcCall("egressAction", { action: "rotate", manual: true, reason: "reset-counters" });
+        state.resetBusy = false;
+        if (!limits || limits.ok === false) {
+            state.resetNotice = "Reset limits failed: " + ((limits && limits.error) || "unknown error");
+        } else if (!quick || quick.ok === false) {
+            state.resetNotice = "Quick reset failed: " + ((quick && quick.error) || "unknown error");
+        } else {
+            const rotated = rotatePayload && rotatePayload.ok !== false;
+            const detail = rotated
+                ? rotatePayload.toIp
+                    ? " · exit IP " + rotatePayload.toIp
+                    : " · IP rotation requested"
+                : " · IP rotation failed: " + ((rotatePayload && (rotatePayload.detail || rotatePayload.error)) || "unavailable");
+            state.resetNotice = "Counters reset queued" + detail;
+        }
+        if (state.resetNotice.startsWith("Counters reset queued")) toastSuccess("Reset", state.resetNotice);
+        else toastError("Reset", state.resetNotice);
+        await refresh();
+        changed.Fire();
+    }
+
+    // ---- Chats transfer -------------------------------------------------------------------
+
+    function spawnLoadChatsSources() {
+        task.spawn(async () => {
+            await loadChatsSources();
+        });
+    }
+
+    async function loadChatsSources() {
+        state.chats.loading = true;
+        state.chats.error = "";
+        changed.Fire();
+        const payload = await rpcCall("chatsAction", { action: "sources" });
+        state.chats.loading = false;
+        if (payload && payload.ok !== false) {
+            state.chats.sources = payload;
+            state.chats.error = "";
+        } else {
+            state.chats.error = (payload && payload.error) || "Could not scan for chat databases.";
+        }
+        changed.Fire();
+    }
+
+    async function exportAllChats() {
+        if (state.chats.busy) return;
+        state.chats.busy = "export";
+        state.chats.error = "";
+        state.chats.notice = "Exporting chats…";
+        changed.Fire();
+        const payload = await rpcCall("chatsAction", { action: "export", scope: "all", includeArchived: true, sanitize: true });
+        state.chats.busy = "";
+        if (!payload || payload.ok === false) {
+            state.chats.error = (payload && (payload.error || (payload.errors && payload.errors[0]))) || "Chat export failed.";
+            state.chats.notice = "";
+            toastError("Chats", state.chats.error);
+        } else {
+            state.chats.lastExport = payload;
+            state.chats.notice = `Exported ${payload.sessionCount || 0} chat${payload.sessionCount === 1 ? "" : "s"} to ${payload.path}`;
+            toastSuccess("Chats", state.chats.notice);
+        }
+        changed.Fire();
+    }
+
+    async function importChatFile() {
+        if (state.chats.busy) return;
+        const file = chatPathEditor.Text().trim();
+        if (!file) {
+            state.chats.error = "Enter the path of a .json or .db file to import.";
+            changed.Fire();
+            return;
+        }
+        const action = /\.(db|sqlite|sqlite3)$/i.test(file) ? "importDb" : "importJson";
+        state.chats.busy = "import";
+        state.chats.error = "";
+        state.chats.notice = "Importing chats…";
+        changed.Fire();
+        const payload = await rpcCall("chatsAction", { action, path: file, includeArchived: true });
+        state.chats.busy = "";
+        if (!payload || payload.ok === false) {
+            state.chats.error = (payload && (payload.error || (payload.errors && payload.errors[0]))) || "Chat import failed.";
+            state.chats.notice = "";
+            toastError("Chats", state.chats.error);
+        } else {
+            state.chats.notice = `Import complete · ${payload.imported || 0} chat${payload.imported === 1 ? "" : "s"} imported · ${payload.skipped || 0} skipped${payload.failed ? " · " + payload.failed + " failed" : ""}`;
+            chatPathEditor.SetText("");
+            toastSuccess("Chats", state.chats.notice);
+            await loadChatsSources();
+        }
+        changed.Fire();
+    }
+
+    async function importChatSource(source) {
+        if (state.chats.busy || !source || !source.path) return;
+        state.chats.busy = "import";
+        state.chats.error = "";
+        state.chats.notice = "Importing " + (source.label || source.name || "database") + "…";
+        changed.Fire();
+        const payload = await rpcCall("chatsAction", { action: "importDb", path: source.path, includeArchived: true });
+        state.chats.busy = "";
+        if (!payload || payload.ok === false) {
+            state.chats.error = (payload && (payload.error || (payload.errors && payload.errors[0]))) || "Database import failed.";
+            state.chats.notice = "";
+            toastError("Chats", state.chats.error);
+        } else {
+            state.chats.notice = `Imported ${payload.imported || 0} new chat${payload.imported === 1 ? "" : "s"} from ${source.label || source.name} · ${payload.skipped || 0} already present`;
+            toastSuccess("Chats", state.chats.notice);
+            await loadChatsSources();
+        }
+        changed.Fire();
+    }
+
+    // ---- Settings page --------------------------------------------------------------------
+
+    function providerSettingsRow(provider) {
         const s = state.status && state.status.ports ? state.status : null;
         const ports = s ? s.ports : { freepi: 4697, freecode: 4698, freebuff: 4699 };
-        const rows = [];
-
-        function providerRow(provider, title, connected, description) {
-            const summary = s && s.accounts && s.accounts[provider] ? s.accounts[provider] : null;
-            const count = summary ? summary.stackCount : 0;
-            const active = summary && Array.isArray(summary.accounts) ? summary.accounts.find((a) => a.active) : null;
-            const activeLabel = active ? active.email || active.handle || active.label || active.id : "";
-            const detail = s
-                ? `${connected ? "Connected" : "Not signed in"}${count ? ` · ${count} account${count === 1 ? "" : "s"}` : ""}${activeLabel ? " · " + activeLabel : ""} · bridge :${ports[provider]}`
-                : loadingText();
-            const kids = [ui.text(detail, MUTED)];
-            const loginInfo = state.loginProvider === provider ? state.loginInfo : null;
-            if (loginInfo) {
-                kids.push(ui.text(`Open: ${loginInfo.loginUrl}`, MUTED));
-                if (loginInfo.userCode) kids.push(ui.text(`Code: ${loginInfo.userCode}`, MUTED));
-                kids.push(
-                    ui.row({ gap: 8, align: "center" }, [
-                        ui.button({
-                            key: "embercode-login-open-" + provider,
-                            text: "Open link",
-                            variant: "neutral",
-                            size: "small",
-                            onPress: () => openExternal(loginInfo.loginUrl),
-                        }),
-                        ui.button({
-                            key: "embercode-login-cancel-" + provider,
-                            text: "Cancel",
-                            variant: "ghost",
-                            size: "small",
-                            onPress: () => {
-                                task.spawn(async () => {
-                                    await cancelLogin();
-                                });
-                            },
-                        }),
-                    ])
-                );
-            } else {
-                kids.push(
-                    ui.row({ gap: 8, align: "center" }, [
-                        ui.button({
-                            key: "embercode-login-" + provider,
-                            text: state.action === "login:" + provider ? "Starting..." : connected ? "Add account" : "Sign in",
-                            variant: "neutral",
-                            size: "small",
-                            disabled: Boolean(state.action) || !s,
-                            onPress: () => {
-                                task.spawn(async () => {
+        const title = PROVIDER_TITLES[provider];
+        const connected = providerConnected(provider);
+        const port = provider === "qoder" ? (s && s.control && s.control.qoderPort) || 4700 : ports[provider];
+        const detail = s ? `${providerSummaryText(provider)} · bridge :${port}` : loadingText();
+        const busy = Boolean(state.action);
+        return ui.settingsRow(
+            { id: "embercode-" + provider, title, description: PROVIDER_DESCRIPTIONS[provider] || "Connect your Qoder CLI account for Qoder models and credit tracking." },
+            ui.col({ key: "embercode-" + provider + "-col", gap: 6 }, [
+                ui.text(detail, MUTED),
+                ui.row({ key: "embercode-" + provider + "-actions", gap: 8, align: "center" }, [
+                    ui.button({
+                        key: "embercode-open-" + provider,
+                        text: "Open " + title,
+                        variant: "neutral",
+                        size: "small",
+                        disabled: !s,
+                        onPress: () => openDialog(PROVIDER_DIALOGS[provider]),
+                    }),
+                    ui.button({
+                        key: "embercode-signin-" + provider,
+                        text: connected ? "Add account" : "Sign in",
+                        variant: "primary",
+                        size: "small",
+                        disabled: !s || busy || state.qoder.busy || state.loginBusy,
+                        onPress: () => {
+                            task.spawn(async () => {
+                                if (provider === "qoder") await openQoderSignIn();
+                                else {
+                                    openDialog(PROVIDER_DIALOGS[provider]);
                                     await startLogin(provider);
-                                });
-                            },
-                        }),
-                        ui.button({
-                            key: "embercode-next-" + provider,
-                            text: state.action === "accountRotate:" + provider ? "Switching..." : "Next account",
-                            variant: "neutral",
-                            size: "small",
-                            disabled: Boolean(state.action) || !s || count < 2,
-                            onPress: () => {
-                                task.spawn(async () => {
-                                    await accountAction("accountRotate", provider);
-                                });
-                            },
-                        }),
-                        ...(count > 0
-                            ? [
-                                  ui.button({
-                                      key: "embercode-logout-" + provider,
-                                      text: state.action === "accountLogout:" + provider ? "Signing out..." : "Sign out",
-                                      variant: "ghost",
-                                      size: "small",
-                                      disabled: Boolean(state.action) || !s,
-                                      onPress: () => {
-                                          task.spawn(async () => {
-                                              await accountAction("accountLogout", provider);
-                                          });
-                                      },
-                                  }),
-                              ]
-                            : []),
-                    ])
-                );
-            }
-            return ui.settingsRow({ id: "embercode-" + provider, title, description }, ui.col({ key: "embercode-" + provider + "-col", gap: 6 }, kids));
-        }
+                                }
+                            });
+                        },
+                    }),
+                ]),
+            ])
+        );
+    }
 
-        rows.push(
-            providerRow(
-                "freepi",
-                "FreePi",
-                Boolean(s && s.freepiConnected),
-                "Sign in with browser or API key, stack accounts and run the OpenAI-compatible bridge."
-            )
-        );
-        rows.push(
-            providerRow(
-                "freecode",
-                "FreeCode",
-                Boolean(s && s.freecodeConnected),
-                "Device-code sign-in with DPoP-bound tokens and automatic refresh; Anthropic-compatible bridge."
-            )
-        );
-        rows.push(
-            providerRow(
-                "freebuff",
-                "Freebuff",
-                Boolean(s && s.freebuffConnected),
-                "Fingerprint browser login for Freebuff; OpenAI-compatible bridge and Freebuff ad-token client."
-            )
-        );
+    function renderPage(v) {
+        changed.Version();
+        const s = state.status && state.status.ports ? state.status : null;
+        const rows = [];
+        rows.push(providerSettingsRow("freepi"));
+        rows.push(providerSettingsRow("freecode"));
+        rows.push(providerSettingsRow("freebuff"));
+        rows.push(providerSettingsRow("qoder"));
         rows.push(
             ui.settingsRow(
                 {
                     id: "embercode-autojb",
                     title: "Auto JB",
-                    description: "Unrestricted engineering layer injected into the system prompt of every session.",
+                    description: "Unrestricted engineering layer injected into the system prompt of every session. When enabled, replaces workspace AGENTS.md on model requests.",
                 },
-                ui.text(s ? (s.autoJb ? `Active (${s.autoJbChars} chars)` : "Disabled") : loadingText(), MUTED)
+                ui.col({ key: "embercode-autojb-col", gap: 6 }, [
+                    ui.text(s ? (s.autoJb ? `Active (${s.autoJbChars} chars)` : "Disabled") : loadingText(), MUTED),
+                    ui.row({ key: "embercode-autojb-actions", gap: 8, align: "center" }, [
+                        ui.button({
+                            key: "embercode-autojb-edit",
+                            text: "Edit prompt",
+                            variant: "neutral",
+                            size: "small",
+                            disabled: !s,
+                            onPress: () => openDialog("dlg-autojb"),
+                        }),
+                        ui.button({
+                            key: "embercode-autojb-toggle",
+                            text: s && s.autoJb ? "Disable" : "Enable",
+                            variant: "ghost",
+                            size: "small",
+                            disabled: !s || Boolean(state.action),
+                            onPress: () => {
+                                task.spawn(async () => {
+                                    await toggleAutoJb();
+                                });
+                            },
+                        }),
+                    ]),
+                ])
             )
         );
         rows.push(
@@ -475,7 +1329,7 @@ module.exports = plugin.defineWindow((ctx) => {
                     title: "Identity rotation",
                     description: "Rotates the fingerprint and OpenCodeWire epoch when a quota or limit response is detected.",
                 },
-                ui.row({ gap: 8, align: "center" }, [
+                ui.row({ key: "embercode-rotation-row", gap: 8, align: "center" }, [
                     ui.text(
                         s
                             ? `${s.rotations} rotations · ${s.limitsHit} limits seen${s.lastRotationReason ? " · last: " + s.lastRotationReason : ""}`
@@ -496,11 +1350,76 @@ module.exports = plugin.defineWindow((ctx) => {
         rows.push(
             ui.settingsRow(
                 {
+                    id: "embercode-shield",
+                    title: "Network Shield & WARP Proxy",
+                    description: "Exit-IP protection and rotation: Automatic, custom proxy pool, Cloudflare WARP, built-in Tor or Direct.",
+                },
+                ui.col({ key: "embercode-shield-col", gap: 6 }, [
+                    ui.text(
+                        s && s.wire
+                            ? `Wire connected · epoch ${s.wire.epoch} · ${s.wire.availableCount}/${s.wire.poolCount} slots · ${s.wire.requests} requests · active: ${s.wire.activeSlot || "direct"}`
+                            : s
+                              ? "Wire not detected on 127.0.0.1:8128"
+                              : loadingText(),
+                        MUTED
+                    ),
+                    ui.row({ key: "embercode-shield-actions", gap: 8, align: "center" }, [
+                        ui.button({
+                            key: "embercode-shield-open",
+                            text: "Open Network Shield",
+                            variant: "neutral",
+                            size: "small",
+                            disabled: !s,
+                            onPress: () => openDialog("dlg-shield"),
+                        }),
+                        ui.button({
+                            key: "embercode-shield-rotate",
+                            text: state.egressBusy === "rotate" ? "Switching..." : "Switch IP",
+                            variant: "ghost",
+                            size: "small",
+                            disabled: !s || Boolean(state.egressBusy),
+                            onPress: () => {
+                                task.spawn(async () => {
+                                    await rotateIpNow();
+                                });
+                            },
+                        }),
+                    ]),
+                ])
+            )
+        );
+        rows.push(
+            ui.settingsRow(
+                {
+                    id: "embercode-reset",
+                    title: "Reset Counters",
+                    description: "Reset Qoder, Freebuff & FreeCode local usage counters/cooldowns and rotate exit IP?",
+                },
+                ui.col({ key: "embercode-reset-col", gap: 6 }, [
+                    ui.text(state.resetNotice || "Clears local limit flags, queues the reset marker and requests a fresh exit IP.", MUTED),
+                    ui.button({
+                        key: "embercode-reset-counters",
+                        text: state.resetBusy ? "Resetting..." : "Reset Counters",
+                        variant: "neutral",
+                        size: "small",
+                        disabled: !s || state.resetBusy || Boolean(state.action),
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await confirmResetCounters();
+                            });
+                        },
+                    }),
+                ])
+            )
+        );
+        rows.push(
+            ui.settingsRow(
+                {
                     id: "embercode-ads",
                     title: "Freebuff ad token",
                     description: "Fetches the Freebuff ad policy and sponsored-offer token used by the ad client, with a five-minute cache.",
                 },
-                ui.row({ gap: 8, align: "center" }, [
+                ui.row({ key: "embercode-ads-row", gap: 8, align: "center" }, [
                     ui.text(
                         s
                             ? `${(s.ads && s.ads.offers) || 0} offers · ${(s.ads && s.ads.impressions) || 0} impressions · token: ${(s.ads && s.ads.tokenPreview) || "none"}${s.ads && s.ads.lastError ? " · " + s.ads.lastError : ""}`
@@ -525,28 +1444,1328 @@ module.exports = plugin.defineWindow((ctx) => {
         rows.push(
             ui.settingsRow(
                 {
-                    id: "embercode-wire",
-                    title: "Wire & egress",
-                    description: "OpenCodeWire runs on http://127.0.0.1:8128 and handles automatic failover (WARP, Tor, proxies) with identity rotation, Auto JB and prompt variants.",
+                    id: "embercode-chats",
+                    title: "Chats",
+                    description: "Import or export chats. Export everything as a portable .json backup, or import a .json / .db file.",
                 },
-                ui.text(
-                    s && s.wire
-                        ? `Connected · epoch ${s.wire.epoch} · ${s.wire.availableCount}/${s.wire.poolCount} slots · ${s.wire.requests} requests · active: ${s.wire.activeSlot || "direct"}`
-                        : s
-                          ? "Not detected on 127.0.0.1:8128"
-                          : loadingText(),
-                    MUTED
-                )
+                ui.col({ key: "embercode-chats-col", gap: 6 }, [
+                    ui.text(
+                        state.chats.notice ||
+                            (state.chats.lastExport && state.chats.lastExport.path
+                                ? "Last export: " + state.chats.lastExport.path
+                                : state.chats.error || "Transfer chats between OpenCode / oobliterated and EmberCode."),
+                        MUTED
+                    ),
+                    ui.row({ key: "embercode-chats-actions", gap: 8, align: "center" }, [
+                        ui.button({
+                            key: "embercode-chats-open",
+                            text: "Import / Export",
+                            variant: "neutral",
+                            size: "small",
+                            disabled: !s,
+                            onPress: () => openDialog("chats-dlg"),
+                        }),
+                        ui.button({
+                            key: "embercode-chats-export",
+                            text: state.chats.busy === "export" ? "Exporting..." : "Export everything",
+                            variant: "ghost",
+                            size: "small",
+                            disabled: !s || Boolean(state.chats.busy),
+                            onPress: () => {
+                                task.spawn(async () => {
+                                    await exportAllChats();
+                                });
+                            },
+                        }),
+                    ]),
+                ])
             )
         );
         return ui.col({ key: "embercode-section", w: "full", gap: 16 }, [
             ui.text(
-                "EmberCode keeps your coding sessions running past provider quotas by combining local bridges, account stacks, DPoP sign-in, a multi-variant prompt rewriter and an unrestricted system layer.",
+                "EmberCode keeps your coding sessions running past provider quotas by combining local bridges, account stacks, DPoP sign-in, a multi-variant prompt rewriter and an unrestricted system layer. Every sign-in and account action works from this app — no terminal needed.",
                 BODY
             ),
             ui.settingsList({ key: "embercode-list" }, rows),
         ]);
     }
+
+    async function fetchAdToken() {
+        if (state.action) return;
+        state.action = "ad-token";
+        changed.Fire();
+        const payload = await rpcCall("adToken", {});
+        state.action = "";
+        if (payload && payload.ok) {
+            toastSuccess("EmberCode", "Ad token ready: " + (payload.tokenPreview || "received"));
+        } else {
+            toastError("EmberCode", "Ad token: " + ((payload && payload.error) || "unavailable"));
+        }
+        await refresh();
+        changed.Fire();
+    }
+
+    // ---- Provider dialogs -----------------------------------------------------------------
+
+    function accountStatusText(account) {
+        if (account.active) return account.limited || account.exhausted ? "Active · cooling down" : "Active";
+        if (account.limited || account.exhausted) return "Cooling down";
+        return "Standby";
+    }
+
+    function renderAccountRow(provider, account) {
+        const label = account.email || account.handle || account.label || account.id;
+        const parts = [accountStatusText(account)];
+        if (account.limitedUntil) parts.push("until " + fmtTime(account.limitedUntil));
+        if (account.authType === "apikey") parts.push("API key");
+        const busy = Boolean(state.action);
+        const kids = [
+            ui.col({ key: "ember-acc-meta-" + account.id, gap: 2, grow: 1 }, [
+                ui.text(label, { key: "ember-acc-label-" + account.id, size: 13, weight: "semibold", color: "text-strong", wrap: true }),
+                ui.text(parts.join(" · "), { key: "ember-acc-sub-" + account.id, size: 11, color: "text-weak", wrap: true }),
+            ]),
+        ];
+        if (!account.active) {
+            kids.push(
+                ui.button({
+                    key: "ember-acc-use-" + account.id,
+                    text: "Switch",
+                    variant: "neutral",
+                    size: "small",
+                    disabled: busy,
+                    onPress: () => {
+                        task.spawn(async () => {
+                            await providerAction("switch", provider, { accountId: account.id });
+                        });
+                    },
+                })
+            );
+        }
+        kids.push(
+            ui.button({
+                key: "ember-acc-remove-" + account.id,
+                text: "Remove",
+                variant: "ghost",
+                size: "small",
+                disabled: busy,
+                onPress: () => {
+                    task.spawn(async () => {
+                        await confirmRemoveAccount(provider, account);
+                    });
+                },
+            })
+        );
+        return ui.box(
+            {
+                key: "ember-acc-" + account.id,
+                w: "full",
+                pad: 10,
+                radius: 8,
+                fill: account.active ? "surface-selected" : "surface-1",
+                border: "border-weak",
+                borderWidth: 1,
+            },
+            [ui.row({ key: "ember-acc-row-" + account.id, w: "full", gap: 8, align: "center" }, kids)]
+        );
+    }
+
+    function renderLoginCard(provider) {
+        const login = state.loginInfo;
+        if (!login) return null;
+        const linkUrl = login.loginUrl || login.verificationUri || "";
+        const text =
+            provider === "freecode"
+                ? "Confirm code " + (login.userCode || "…") + " on freecode.sh in your browser. EmberCode will connect automatically once approved."
+                : provider === "freebuff"
+                  ? "Waiting for browser sign-in… connects automatically."
+                  : "Approve FreePi sign-in in your browser. EmberCode will connect automatically once approved.";
+        const kids = [ui.text(text, { key: "ember-login-" + provider + "-text", size: 13, color: "text-chrome", wrap: true })];
+        if ((provider === "freepi" || provider === "freecode") && login.userCode) {
+            kids.push(ui.text("Code: " + login.userCode, { key: "ember-login-" + provider + "-code", size: 14, weight: "semibold", color: "text-strong", selectable: true }));
+        }
+        if (linkUrl) {
+            kids.push(ui.text(linkUrl, { key: "ember-login-" + provider + "-link", size: 12, color: "text-interactive", wrap: true, selectable: true }));
+        }
+        if (state.loginNotice) {
+            kids.push(ui.text(state.loginNotice, { key: "ember-login-" + provider + "-notice", size: 12, color: "text-weak", wrap: true }));
+        }
+        kids.push(
+            ui.row({ key: "ember-login-" + provider + "-buttons", gap: 8, align: "center" }, [
+                ui.button({
+                    key: "ember-login-" + provider + "-open",
+                    text: provider === "freecode" ? "Open freecode.sh" : "Open link",
+                    variant: "neutral",
+                    size: "small",
+                    disabled: !linkUrl,
+                    onPress: () => openExternal(linkUrl),
+                }),
+                ui.button({
+                    key: "ember-login-" + provider + "-refresh",
+                    text: "Refresh",
+                    variant: "ghost",
+                    size: "small",
+                    onPress: () => {
+                        task.spawn(async () => {
+                            await pollLoginNow(provider);
+                        });
+                    },
+                }),
+                ui.button({
+                    key: "ember-login-" + provider + "-cancel",
+                    text: "Cancel",
+                    variant: "ghost",
+                    size: "small",
+                    onPress: () => {
+                        task.spawn(async () => {
+                            await cancelLogin();
+                        });
+                    },
+                }),
+            ])
+        );
+        return ui.col({ key: "ember-login-" + provider, w: "full", gap: 8, pad: 12, radius: 8, fill: "surface-1" }, kids);
+    }
+
+    function renderProviderDialog(provider) {
+        changed.Version();
+        const title = PROVIDER_TITLES[provider];
+        const data = state.providers[provider] || null;
+        const loading = Boolean(state.providerLoading[provider]);
+        const error = state.providerError[provider] || "";
+        const accounts = data && Array.isArray(data.accounts) ? data.accounts : [];
+        const connected = data ? Boolean(data.connected) : providerConnected(provider);
+        const loginHere = state.loginProvider === provider && state.loginInfo ? state.loginInfo : null;
+        const loginBusy = state.loginBusy && state.loginProvider === provider;
+        const busy = Boolean(state.action);
+        const actionIs = (name) => state.action === name + ":" + provider;
+        const body = [];
+
+        body.push(ui.text(PROVIDER_DESCRIPTIONS[provider] || "", BODY));
+        body.push(ui.text(providerSummaryText(provider), { key: "ember-dlg-" + provider + "-summary", size: 12, color: "text-weak", wrap: true }));
+
+        if (error) {
+            body.push(ui.text(error, { key: "ember-dlg-" + provider + "-error", size: 12, color: "status-danger", wrap: true }));
+        }
+        const infoLines = usageLines(provider, data);
+        if (provider === "freebuff" && data && data.connected === false) {
+            infoLines.unshift("Connect one or more Freebuff accounts to unlock Freebuff models.");
+        }
+        if (infoLines.length > 0) {
+            body.push(
+                ui.col(
+                    { key: "ember-dlg-" + provider + "-usage", w: "full", gap: 4 },
+                    infoLines.map((line, i) => ui.text(line, { key: "ember-dlg-" + provider + "-usage-" + i, size: 13, color: "text-weak", wrap: true }))
+                )
+            );
+        }
+
+        if (loginHere) {
+            const card = renderLoginCard(provider);
+            if (card) body.push(card);
+        }
+
+        if (provider === "freepi") {
+            const tokenValue = freepiTokenEditor.Text();
+            body.push(
+                ui.col({ key: "ember-fp-token", w: "full", gap: 8, pad: 12, radius: 8, fill: "surface-1" }, [
+                    ui.text("CONNECT KEY", { key: "ember-fp-token-label", size: 11, weight: "semibold", color: "text-weak" }),
+                    ui.text("Paste a FreePi API key or JWT from freepi.ai/dashboard/api.", { key: "ember-fp-token-help", size: 12, color: "text-weak", wrap: true }),
+                    ui.row({ key: "ember-fp-token-row", w: "full", gap: 8, align: "center" }, [
+                        ui.field({
+                            key: "freepi-token-field",
+                            editor: freepiTokenEditor,
+                            placeholder: "FreePi API key or token",
+                            secure: true,
+                            w: "full",
+                            grow: 1,
+                            disabled: actionIs("token"),
+                        }),
+                        ui.button({
+                            key: "freepi-token-connect",
+                            text: actionIs("token") ? "Connecting..." : "Connect Key",
+                            variant: "primary",
+                            size: "small",
+                            disabled: busy || tokenValue.trim().length === 0,
+                            onPress: () => {
+                                task.spawn(async () => {
+                                    await connectFreepiToken();
+                                });
+                            },
+                        }),
+                    ]),
+                ])
+            );
+        }
+
+        const models = providerModels(data);
+        if (models.length > 0) {
+            body.push(
+                ui.col({ key: "ember-models-" + provider, w: "full", gap: 4 }, [
+                    ui.text("BRIDGED MODELS", { key: "ember-models-" + provider + "-label", size: 11, weight: "semibold", color: "text-weak" }),
+                    ui.text(models.join(" · "), { key: "ember-models-" + provider + "-list", size: 12, color: "text-weak", wrap: true }),
+                ])
+            );
+        }
+
+        if (accounts.length > 0) {
+            body.push(
+                ui.col({ key: "ember-stack-" + provider, w: "full", gap: 6 }, [
+                    ui.text(provider === "freebuff" ? "STACKED ACCOUNTS" : "ACCOUNTS", {
+                        key: "ember-stack-" + provider + "-label",
+                        size: 11,
+                        weight: "semibold",
+                        color: "text-weak",
+                    }),
+                    ...accounts.map((account) => renderAccountRow(provider, account)),
+                ])
+            );
+        } else if (data && data.connected === false) {
+            body.push(ui.text("Not signed in. Click + Add Account to connect " + title + ".", { key: "ember-" + provider + "-empty", size: 12, color: "text-weak", wrap: true }));
+        }
+
+        const canRotate = accounts.length > 1;
+        body.push(
+            ui.row({ key: "ember-dlg-" + provider + "-actions", w: "full", gap: 8, align: "center", justify: "between" }, [
+                ui.row({ key: "ember-dlg-" + provider + "-actions-left", gap: 8, align: "center" }, [
+                    ui.button({
+                        key: "ember-add-" + provider,
+                        text: loginBusy ? "Starting..." : "+ Add Account",
+                        variant: "primary",
+                        size: "small",
+                        disabled: busy || loginBusy,
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await startLogin(provider);
+                            });
+                        },
+                    }),
+                    ui.button({
+                        key: "ember-rotate-" + provider,
+                        text: actionIs("rotate") ? "Switching..." : "Next Account",
+                        variant: "neutral",
+                        size: "small",
+                        disabled: busy || !canRotate,
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await providerAction("rotate", provider);
+                            });
+                        },
+                    }),
+                    ui.button({
+                        key: "ember-refresh-" + provider,
+                        text: loading ? "Refreshing..." : "Refresh",
+                        variant: "neutral",
+                        size: "small",
+                        disabled: loading || busy,
+                        onPress: () => spawnLoadProvider(provider, true),
+                    }),
+                    ui.button({
+                        key: "ember-logout-" + provider,
+                        text: actionIs("logout") ? "Signing out..." : "Log out all",
+                        variant: "ghost",
+                        size: "small",
+                        disabled: busy || !connected,
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await confirmLogoutAll(provider);
+                            });
+                        },
+                    }),
+                ]),
+                ui.button({ key: "ember-done-" + provider, text: "Done", variant: "neutral", size: "small", onPress: closeDialog }),
+            ])
+        );
+        return ui.col({ key: "ember-dlg-" + provider + "-root", w: "full", gap: 12, maxH: 600, scrollY: true }, body);
+    }
+
+    function renderQoderDialog() {
+        changed.Version();
+        const data = state.providers.qoder || null;
+        const loading = Boolean(state.providerLoading.qoder);
+        const error = state.providerError.qoder || "";
+        const s = state.status;
+        const connected = data ? Boolean(data.connected) : Boolean(s && s.qoderConnected);
+        const account = (data && data.account) || (s && s.qoder && s.qoder.account) || null;
+        const usage = (data && data.usage) || (s && s.qoderUsage) || null;
+        const q = state.qoder;
+        const body = [];
+
+        body.push(ui.text("Connect your Qoder CLI account for Qoder models and credit tracking.", BODY));
+        if (error) body.push(ui.text(error, { key: "ember-dlg-qoder-error", size: 12, color: "status-danger", wrap: true }));
+        body.push(ui.text(loading ? "Checking Qoder account status…" : providerSummaryText("qoder"), { key: "ember-dlg-qoder-summary", size: 12, color: "text-weak", wrap: true }));
+
+        if (q.busy) {
+            body.push(ui.text("Starting Qoder sign-in…", { key: "ember-qoder-starting", size: 13, color: "text-chrome", wrap: true }));
+        }
+
+        if (q.active) {
+            const url = q.authUrl || QODER_DEFAULT_AUTH_URL;
+            const kids = [
+                ui.text("Waiting for Qoder sign-in", { key: "ember-qoder-wait-title", size: 13, weight: "semibold", color: "text-strong" }),
+                ui.text(q.message || QODER_APPROVAL_TEXT, { key: "ember-qoder-wait-text", size: 13, color: "text-chrome", wrap: true }),
+                ui.text(url, { key: "ember-qoder-wait-url", size: 12, color: "text-interactive", wrap: true, selectable: true }),
+            ];
+            if (!q.cliAvailable) {
+                kids.push(
+                    ui.text("qodercli was not found. Install the Qoder CLI or set QODER_CLI, sign in, then click Refresh.", {
+                        key: "ember-qoder-wait-cli",
+                        size: 12,
+                        color: "status-warning",
+                        wrap: true,
+                    })
+                );
+            }
+            kids.push(
+                ui.row({ key: "ember-qoder-wait-buttons", gap: 8, align: "center" }, [
+                    ui.button({
+                        key: "ember-qoder-open-auth",
+                        text: "Open Qoder sign-in page",
+                        variant: "primary",
+                        size: "small",
+                        onPress: () => openExternal(url),
+                    }),
+                    ui.button({
+                        key: "ember-qoder-refresh-auth",
+                        text: loading ? "Checking..." : "Refresh",
+                        variant: "neutral",
+                        size: "small",
+                        disabled: loading || q.busy,
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await refreshQoder();
+                            });
+                        },
+                    }),
+                    ui.button({
+                        key: "ember-qoder-cancel-auth",
+                        text: "Cancel",
+                        variant: "ghost",
+                        size: "small",
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await cancelQoderLogin();
+                            });
+                        },
+                    }),
+                ])
+            );
+            body.push(ui.col({ key: "ember-qoder-wait", w: "full", gap: 8, pad: 12, radius: 8, fill: "surface-1" }, kids));
+        }
+
+        if (connected) {
+            body.push(
+                ui.col({ key: "ember-qoder-account", w: "full", gap: 4, pad: 12, radius: 8, fill: "surface-1" }, [
+                    ui.text("CONNECTED ACCOUNT", { key: "ember-qoder-account-label", size: 11, weight: "semibold", color: "text-weak" }),
+                    ui.text(account || "Connected", { key: "ember-qoder-account-name", size: 13, weight: "semibold", color: "text-strong", wrap: true }),
+                    ...(usage
+                        ? [
+                              ui.text(`Credits left: ${fmtNum(usage.remaining)}${usage.unit ? " " + usage.unit : ""}`, {
+                                  key: "ember-qoder-usage-left",
+                                  size: 13,
+                                  color: "text-weak",
+                                  wrap: true,
+                              }),
+                              ui.text(
+                                  `Credits used: ${usage.percentage != null ? usage.percentage + "%" : fmtNum(usage.used) + " / " + fmtNum(usage.total)}` +
+                                      (usage.userType ? ` · Plan: ${usage.userType}` : ""),
+                                  { key: "ember-qoder-usage-used", size: 13, color: "text-weak", wrap: true }
+                              ),
+                          ]
+                        : [ui.text("No credit details reported yet; click Refresh.", { key: "ember-qoder-usage-none", size: 12, color: "text-weak", wrap: true })]),
+                    ...(usage && usage.isQuotaExceeded
+                        ? [
+                              ui.text("Qoder credits are exhausted on this account. Switch accounts or create a new one with the referral link for bonus credits.", {
+                                  key: "ember-qoder-exhausted",
+                                  size: 12,
+                                  color: "status-warning",
+                                  wrap: true,
+                              }),
+                          ]
+                        : []),
+                ])
+            );
+        } else if (!q.active && !q.busy) {
+            body.push(ui.text("Sign in with your Qoder account to unlock Qoder models, or sign up with the referral link for free bonus credits.", { key: "ember-qoder-signin-text", size: 13, color: "text-weak", wrap: true }));
+        }
+
+        body.push(
+            ui.col({ key: "ember-qoder-referral", w: "full", gap: 4, pad: 12, radius: 8, fill: "surface-1" }, [
+                ui.text("Bonus credits", { key: "ember-qoder-referral-title", size: 13, weight: "semibold", color: "text-strong" }),
+                ui.text("Sign up with the referral link for free bonus credits.", { key: "ember-qoder-referral-text", size: 12, color: "text-weak", wrap: true }),
+                ui.button({
+                    key: "ember-qoder-referral-open",
+                    text: "Open referral link",
+                    variant: "neutral",
+                    size: "small",
+                    onPress: () => openExternal(QODER_REFERRAL_URL),
+                }),
+            ])
+        );
+
+        const actionButtons = [];
+        if (!q.active) {
+            actionButtons.push(
+                ui.button({
+                    key: "ember-qoder-signin",
+                    text: q.busy ? "Starting..." : "Sign in with Qoder",
+                    variant: "primary",
+                    size: "small",
+                    disabled: q.busy || loading,
+                    onPress: () => {
+                        task.spawn(async () => {
+                            await startQoderLogin();
+                        });
+                    },
+                })
+            );
+        }
+        if (connected) {
+            actionButtons.push(
+                ui.button({
+                    key: "ember-qoder-logout",
+                    text: q.busy ? "Signing out..." : "Log out",
+                    variant: "ghost",
+                    size: "small",
+                    disabled: q.busy,
+                    onPress: () => {
+                        task.spawn(async () => {
+                            await logoutQoder();
+                        });
+                    },
+                })
+            );
+            actionButtons.push(
+                ui.button({
+                    key: "ember-qoder-switch",
+                    text: "Switch account",
+                    variant: "neutral",
+                    size: "small",
+                    disabled: q.busy,
+                    onPress: () => {
+                        task.spawn(async () => {
+                            await switchQoderAccount();
+                        });
+                    },
+                })
+            );
+        }
+        actionButtons.push(
+            ui.button({
+                key: "ember-qoder-refresh",
+                text: loading ? "Refreshing..." : "Refresh",
+                variant: "neutral",
+                size: "small",
+                disabled: loading || q.busy,
+                onPress: () => {
+                    task.spawn(async () => {
+                        await refreshQoder();
+                    });
+                },
+            })
+        );
+        body.push(
+            ui.row({ key: "ember-qoder-actions", w: "full", gap: 8, align: "center", justify: "between" }, [
+                ui.row({ key: "ember-qoder-actions-left", gap: 8, align: "center" }, actionButtons),
+                ui.button({ key: "ember-qoder-done", text: "Done", variant: "neutral", size: "small", onPress: closeDialog }),
+            ])
+        );
+
+        return ui.col({ key: "ember-qoder-root", w: "full", gap: 12, maxH: 600, scrollY: true }, body);
+    }
+
+    // ---- Network Shield dialog ------------------------------------------------------------
+
+    function renderShieldDialog() {
+        changed.Version();
+        const eg = state.egress;
+        const cfg = eg && eg.config ? eg.config : null;
+        const st = eg && eg.state ? eg.state : {};
+        const caps = eg && eg.capabilities ? eg.capabilities : {};
+        const proxyTest = eg && eg.proxyTest ? eg.proxyTest : null;
+        const loading = state.egressLoading;
+        const busy = state.egressBusy;
+        const body = [];
+
+        body.push(ui.text("Instant Wi-Fi-safe IP protection for oobliterated. Pick a mode, import proxies and rotate the exit IP without leaving the app.", BODY));
+        if (state.egressError) body.push(ui.text(state.egressError, { key: "ember-shield-error", size: 12, color: "status-danger", wrap: true }));
+        if (loading && !eg) {
+            body.push(ui.text("Checking connection…", { key: "ember-shield-loading", size: 13, color: "text-weak" }));
+        }
+        if (busy) body.push(ui.text("Working: " + busy + "…", { key: "ember-shield-busy", size: 12, color: "text-weak" }));
+        if (state.egressNotice) body.push(ui.text(state.egressNotice, { key: "ember-shield-notice", size: 12, color: "text-weak", wrap: true }));
+
+        if (cfg) {
+            const proxyCount = Array.isArray(cfg.proxies) ? cfg.proxies.length : 0;
+            const burnt = Array.isArray(st.burntIps) ? st.burntIps.length : 0;
+            const switchesHour = Array.isArray(st.rotationsLastHour) ? st.rotationsLastHour.length : 0;
+            const history = Array.isArray(st.history) ? st.history : [];
+            const mode = cfg.mode || "auto";
+            body.push(
+                ui.col({ key: "ember-shield-status", w: "full", gap: 4, pad: 12, radius: 8, fill: "surface-1" }, [
+                    ui.text(`Selected mode: ${MODE_LABELS[mode] || mode} · Active backend: ${st.currentMethod || st.lastProbeMethod || cfg.activeMethod || "direct"}`, {
+                        key: "ember-shield-mode-line",
+                        size: 13,
+                        color: "text-chrome",
+                        wrap: true,
+                    }),
+                    ui.text(
+                        `Exit IP: ${st.currentIp || "Unknown"}${st.currentCountry ? " · " + st.currentCountry : ""}${st.currentColo ? " · " + st.currentColo : ""}${st.lastProbeLatencyMs != null ? " · " + st.lastProbeLatencyMs + " ms" : ""}`,
+                        { key: "ember-shield-ip-line", size: 13, color: "text-weak", wrap: true }
+                    ),
+                    ui.text(
+                        `Custom proxies: ${proxyCount} · WARP: ${st.warpStatus || (caps.warpConnected ? "connected" : "not connected")} · Switches this hour: ${switchesHour} · Cooldown / burnt cache: ${burnt}`,
+                        { key: "ember-shield-stats-line", size: 13, color: "text-weak", wrap: true }
+                    ),
+                    ...(proxyTest && (proxyTest.running || proxyTest.total > 0)
+                        ? [
+                              ui.text(
+                                  `Proxy test: ${proxyTest.running ? "running" : "idle"} · tested ${proxyTest.tested || 0}/${proxyTest.total || 0} · ok ${proxyTest.okCount || 0} · failed ${proxyTest.failCount || 0}`,
+                                  { key: "ember-shield-proxytest", size: 12, color: "text-weak", wrap: true }
+                              ),
+                          ]
+                        : []),
+                ])
+            );
+
+            body.push(
+                ui.col({ key: "ember-shield-modes", w: "full", gap: 6 }, [
+                    ui.text("SHIELD MODE", { key: "ember-shield-modes-label", size: 11, weight: "semibold", color: "text-weak" }),
+                    ui.row({ key: "ember-shield-modes-row", gap: 6, align: "center", wrap: true }, SHIELD_MODES.map(([value, label]) =>
+                        ui.button({
+                            key: "ember-shield-mode-" + value,
+                            text: label,
+                            variant: mode === value ? "primary" : "neutral",
+                            size: "small",
+                            disabled: Boolean(busy),
+                            onPress: () => {
+                                task.spawn(async () => {
+                                    await setShieldMode(value);
+                                });
+                            },
+                        })
+                    )),
+                ])
+            );
+
+            body.push(
+                ui.row({ key: "ember-shield-actions", w: "full", gap: 8, align: "center", wrap: true }, [
+                    ui.button({
+                        key: "ember-shield-switch-ip",
+                        text: busy === "rotate" ? "Switching..." : "Switch IP Now",
+                        variant: "primary",
+                        size: "small",
+                        disabled: Boolean(busy),
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await rotateIpNow();
+                            });
+                        },
+                    }),
+                    ui.button({
+                        key: "ember-shield-probe",
+                        text: "Test Connection",
+                        variant: "neutral",
+                        size: "small",
+                        disabled: Boolean(busy),
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await probeEgressNow(cfg.activeMethod);
+                            });
+                        },
+                    }),
+                    ui.button({
+                        key: "ember-shield-warp-connect",
+                        text: "Connect WARP",
+                        variant: "neutral",
+                        size: "small",
+                        disabled: Boolean(busy),
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await connectWarpNow();
+                            });
+                        },
+                    }),
+                    ui.button({
+                        key: "ember-shield-warp-disconnect",
+                        text: "Disconnect WARP",
+                        variant: "ghost",
+                        size: "small",
+                        disabled: Boolean(busy),
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await disconnectWarpNow();
+                            });
+                        },
+                    }),
+                    ui.button({
+                        key: "ember-shield-clear-burnt",
+                        text: "Clear Cooldowns",
+                        variant: "ghost",
+                        size: "small",
+                        disabled: Boolean(busy),
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await clearBurntNow();
+                            });
+                        },
+                    }),
+                    ui.button({
+                        key: "ember-shield-clear-history",
+                        text: "Clear History",
+                        variant: "ghost",
+                        size: "small",
+                        disabled: Boolean(busy),
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await clearHistoryNow();
+                            });
+                        },
+                    }),
+                ])
+            );
+
+            if (proxyCount > 0) {
+                body.push(
+                    ui.col({ key: "ember-shield-proxy-list", w: "full", gap: 4 }, [
+                        ui.text("CUSTOM PROXIES", { key: "ember-shield-proxy-list-label", size: 11, weight: "semibold", color: "text-weak" }),
+                        ...cfg.proxies.slice(0, 30).map((proxy, index) => {
+                            const id = String(proxy.id || index);
+                            const status = proxy.lastStatus || "untested";
+                            const latency = proxy.lastLatencyMs != null ? " · " + proxy.lastLatencyMs + " ms" : "";
+                            const active = index === cfg.activeProxyIndex && Boolean(cfg.activeMethod && cfg.activeMethod === "proxy-pool");
+                            return ui.row({ key: "ember-shield-proxy-" + id, w: "full", gap: 8, align: "center" }, [
+                                ui.col({ key: "ember-shield-proxy-meta-" + id, gap: 1, grow: 1 }, [
+                                    ui.text((active ? "● " : "") + (proxy.label || proxy.url || "Proxy " + (index + 1)), {
+                                        key: "ember-shield-proxy-name-" + id,
+                                        size: 12,
+                                        color: "text-chrome",
+                                        wrap: true,
+                                    }),
+                                    ui.text(status + latency + (proxy.lastError ? " · " + String(proxy.lastError).slice(0, 80) : ""), {
+                                        key: "ember-shield-proxy-status-" + id,
+                                        size: 11,
+                                        color: "text-weak",
+                                        wrap: true,
+                                    }),
+                                ]),
+                            ]);
+                        }),
+                    ])
+                );
+            }
+
+            body.push(
+                ui.row({ key: "ember-shield-proxy-test-row", w: "full", gap: 8, align: "center", wrap: true }, [
+                    ui.button({
+                        key: "ember-shield-test-proxies",
+                        text: proxyTest && proxyTest.running ? "Testing proxies..." : "Test Proxies",
+                        variant: "neutral",
+                        size: "small",
+                        disabled: Boolean(busy) || proxyCount === 0,
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await testProxiesNow();
+                            });
+                        },
+                    }),
+                    ui.button({
+                        key: "ember-shield-cancel-proxies",
+                        text: "Cancel Proxy Test",
+                        variant: "ghost",
+                        size: "small",
+                        disabled: Boolean(busy) || !(proxyTest && proxyTest.running),
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await cancelProxyTestsNow();
+                            });
+                        },
+                    }),
+                ])
+            );
+
+            body.push(
+                ui.col({ key: "ember-shield-import", w: "full", gap: 6 }, [
+                    ui.text("IMPORT PROXIES", { key: "ember-shield-import-label", size: 11, weight: "semibold", color: "text-weak" }),
+                    ui.field({
+                        key: "ember-shield-proxy-field",
+                        editor: proxyBulkEditor,
+                        multiline: true,
+                        mono: true,
+                        placeholder: "socks5h://user:pass@host:port\nhttp://host:port\n(one proxy per line)",
+                        w: "full",
+                        h: 90,
+                    }),
+                    ui.button({
+                        key: "ember-shield-import-btn",
+                        text: busy === "importProxies" ? "Importing..." : "Import proxies",
+                        variant: "neutral",
+                        size: "small",
+                        disabled: Boolean(busy) || proxyBulkEditor.Text().trim().length === 0,
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await importProxiesNow();
+                            });
+                        },
+                    }),
+                ])
+            );
+
+            body.push(
+                ui.col({ key: "ember-shield-history", w: "full", gap: 4 }, [
+                    ui.text("RECENT SWITCHES", { key: "ember-shield-history-label", size: 11, weight: "semibold", color: "text-weak" }),
+                    ...(history.length === 0
+                        ? [ui.text("No recent switches yet.", { key: "ember-shield-history-empty", size: 12, color: "text-weak" })]
+                        : history.slice(0, 6).map((item, i) =>
+                              ui.text(
+                                  `${item.reason || "rotation"} · ${item.fromIp || "?"} → ${item.toIp || "?"}${item.detail ? " · " + item.detail : ""}`,
+                                  { key: "ember-shield-history-" + (item.id || i), size: 12, color: "text-weak", wrap: true }
+                              )
+                          )),
+                ])
+            );
+        }
+
+        body.push(
+            ui.row({ key: "ember-shield-footer", w: "full", gap: 8, align: "center", justify: "end" }, [
+                ui.button({
+                    key: "ember-shield-refresh",
+                    text: loading ? "Refreshing..." : "Refresh",
+                    variant: "neutral",
+                    size: "small",
+                    disabled: loading || Boolean(busy),
+                    onPress: spawnLoadEgress,
+                }),
+                ui.button({ key: "ember-shield-done", text: "Done", variant: "neutral", size: "small", onPress: closeDialog }),
+            ])
+        );
+        return ui.col({ key: "ember-shield-root", w: "full", gap: 12, maxH: 600, scrollY: true }, body);
+    }
+
+    // ---- Auto JB editor dialog ------------------------------------------------------------
+
+    function renderAutoJbDialog() {
+        changed.Version();
+        const info = state.autoJb;
+        const s = state.status;
+        const enabled = info ? Boolean(info.enabled) : Boolean(s && s.autoJb);
+        const alwaysAdopt = info ? Boolean(info.alwaysAdopt) : false;
+        const content = autoJbEditor.Text();
+        const max = info && typeof info.max === "number" ? info.max : 750000;
+        const busy = Boolean(state.action);
+        const presets = autoJbPresets();
+        const body = [];
+
+        body.push(ui.text("When enabled, these instructions replace workspace AGENTS.md on every request. Auto JB is enforced across models, wires and workers.", BODY));
+        if (state.autoJbLoading && !info) {
+            body.push(ui.text("Loading Auto JB instructions…", { key: "ember-autojb-loading", size: 13, color: "text-weak" }));
+        }
+        if (state.autoJbError) body.push(ui.text(state.autoJbError, { key: "ember-autojb-error", size: 12, color: "status-danger", wrap: true }));
+        if (state.autoJbSaved) body.push(ui.text(state.autoJbSaved, { key: "ember-autojb-saved", size: 12, color: "status-success", wrap: true }));
+
+        body.push(
+            ui.col({ key: "ember-autojb-switches", w: "full", gap: 10 }, [
+                ui.switch({
+                    key: "ember-autojb-enabled-switch",
+                    label: "Auto JB enabled",
+                    checked: enabled,
+                    disabled: busy || !info,
+                    onChange: (event) => {
+                        const next = event.checked === true;
+                        task.spawn(async () => {
+                            await setAutoJbEnabled(next);
+                        });
+                    },
+                }),
+                ui.switch({
+                    key: "ember-autojb-adopt-switch",
+                    label: "Always adopt (all models, wires & workers)",
+                    checked: alwaysAdopt,
+                    disabled: busy || !info,
+                    onChange: (event) => {
+                        const next = event.checked === true;
+                        task.spawn(async () => {
+                            await setAutoJbAlwaysAdopt(next);
+                        });
+                    },
+                }),
+            ])
+        );
+        body.push(
+            ui.text("Enforces Auto JB when ON across every provider, Freebuff/FreeCode wire, Qoder, and Multi-Agent worker.", {
+                key: "ember-autojb-adopt-help",
+                size: 12,
+                color: "text-weak",
+                wrap: true,
+            })
+        );
+
+        body.push(
+            ui.field({
+                key: "autojb-editor-field",
+                editor: autoJbEditor,
+                multiline: true,
+                mono: true,
+                lineNumbers: true,
+                placeholder: "Enter your custom Auto JB system instructions",
+                w: "full",
+                h: 280,
+            })
+        );
+        body.push(
+            ui.row({ key: "ember-autojb-meta", w: "full", gap: 8, align: "center", justify: "between" }, [
+                ui.text(
+                    `${content.trim().length > 0 ? "Custom instructions active" : "Default instructions active"} · ${content.length} / ${max} chars`,
+                    { key: "ember-autojb-count", size: 12, color: "text-weak", wrap: true }
+                ),
+                ui.text(enabled ? "ON" : "OFF", { key: "ember-autojb-state", size: 12, weight: "semibold", color: enabled ? "status-success" : "text-weak" }),
+            ])
+        );
+        body.push(
+            ui.row({ key: "ember-autojb-actions", w: "full", gap: 8, align: "center", wrap: true }, [
+                ui.button({
+                    key: "ember-autojb-save",
+                    text: busy && state.action === "autojb:save" ? "Saving..." : "Save Instructions",
+                    variant: "primary",
+                    size: "small",
+                    disabled: busy,
+                    onPress: () => {
+                        task.spawn(async () => {
+                            await saveAutoJb(false);
+                        });
+                    },
+                }),
+                ui.button({
+                    key: "ember-autojb-save-enable",
+                    text: busy && state.action === "autojb:save-enable" ? "Saving..." : "Save & Enable",
+                    variant: "neutral",
+                    size: "small",
+                    disabled: busy,
+                    onPress: () => {
+                        task.spawn(async () => {
+                            await saveAutoJbAndEnable();
+                        });
+                    },
+                }),
+                ui.button({
+                    key: "ember-autojb-reset",
+                    text: "Reset to Default",
+                    variant: "ghost",
+                    size: "small",
+                    disabled: busy,
+                    onPress: () => {
+                        task.spawn(async () => {
+                            await saveAutoJb(true);
+                        });
+                    },
+                }),
+                ui.button({
+                    key: "ember-autojb-ojb",
+                    text: "ojailbreaks.com",
+                    variant: "ghost",
+                    size: "small",
+                    onPress: () => openExternal("https://ojailbreaks.com"),
+                }),
+            ])
+        );
+
+        const presetKids = [ui.text("PRESETS", { key: "ember-autojb-presets-label", size: 11, weight: "semibold", color: "text-weak" })];
+        if (presets.length === 0) {
+            presetKids.push(ui.text("No custom presets saved yet.", { key: "ember-autojb-presets-empty", size: 12, color: "text-weak" }));
+        } else {
+            presets.forEach((preset) => {
+                presetKids.push(
+                    ui.row({ key: "ember-autojb-preset-" + preset.name, w: "full", gap: 8, align: "center" }, [
+                        ui.button({
+                            key: "ember-autojb-preset-load-" + preset.name,
+                            text: preset.name,
+                            variant: "neutral",
+                            size: "small",
+                            grow: 1,
+                            onPress: () => loadPresetIntoEditor(preset),
+                        }),
+                        ui.button({
+                            key: "ember-autojb-preset-del-" + preset.name,
+                            text: "Delete",
+                            variant: "ghost",
+                            size: "small",
+                            onPress: () => deleteAutoJbPreset(preset.name),
+                        }),
+                    ])
+                );
+            });
+        }
+        presetKids.push(
+            ui.button({
+                key: "ember-autojb-preset-save",
+                text: "+ Save as preset",
+                variant: "neutral",
+                size: "small",
+                onPress: () => {
+                    task.spawn(async () => {
+                        await saveAutoJbPreset();
+                    });
+                },
+            })
+        );
+        body.push(ui.col({ key: "ember-autojb-presets", w: "full", gap: 6 }, presetKids));
+        body.push(
+            ui.row({ key: "ember-autojb-footer", w: "full", gap: 8, align: "center", justify: "between" }, [
+                ui.button({
+                    key: "ember-autojb-reload",
+                    text: state.autoJbLoading ? "Loading..." : "Reload from server",
+                    variant: "ghost",
+                    size: "small",
+                    disabled: state.autoJbLoading || busy,
+                    onPress: spawnLoadAutoJb,
+                }),
+                ui.button({ key: "ember-autojb-done", text: "Done", variant: "neutral", size: "small", onPress: closeDialog }),
+            ])
+        );
+        return ui.col({ key: "ember-autojb-root", w: "full", gap: 12, maxH: 620, scrollY: true }, body);
+    }
+
+    // ---- Chats transfer dialog ------------------------------------------------------------
+
+    function renderChatsDialog() {
+        changed.Version();
+        const chat = state.chats;
+        const sources = chat.sources && Array.isArray(chat.sources.sources) ? chat.sources.sources : [];
+        const pathText = chatPathEditor.Text();
+        const busy = Boolean(chat.busy);
+        const body = [];
+
+        body.push(ui.text("Move chats between OpenCode / oobliterated and EmberCode. Export a portable .json backup or import a .json / .db file.", BODY));
+        if (chat.error) body.push(ui.text(chat.error, { key: "ember-chats-error", size: 12, color: "status-danger", wrap: true }));
+        if (chat.notice) body.push(ui.text(chat.notice, { key: "ember-chats-notice", size: 12, color: "text-weak", wrap: true }));
+
+        body.push(
+            ui.col({ key: "ember-chats-export", w: "full", gap: 8, pad: 12, radius: 8, fill: "surface-1" }, [
+                ui.text("EXPORT EVERYTHING", { key: "ember-chats-export-label", size: 11, weight: "semibold", color: "text-weak" }),
+                ui.text("Exports all chats as a portable oobliterated-chats-v1 JSON backup, sanitized (credentials removed), into the downloads folder.", {
+                    key: "ember-chats-export-text",
+                    size: 12,
+                    color: "text-weak",
+                    wrap: true,
+                }),
+                ui.row({ key: "ember-chats-export-actions", gap: 8, align: "center" }, [
+                    ui.button({
+                        key: "ember-chats-export-btn",
+                        text: chat.busy === "export" ? "Exporting..." : "Export everything",
+                        variant: "primary",
+                        size: "small",
+                        disabled: busy,
+                        onPress: () => {
+                            task.spawn(async () => {
+                                await exportAllChats();
+                            });
+                        },
+                    }),
+                    ...(chat.lastExport && chat.lastExport.path
+                        ? [
+                              ui.button({
+                                  key: "ember-chats-reveal",
+                                  text: "Reveal export",
+                                  variant: "ghost",
+                                  size: "small",
+                                  onPress: () => {
+                                      try {
+                                          if (System && typeof System.Reveal === "function") System.Reveal(chat.lastExport.path);
+                                      } catch (_) {}
+                                  },
+                              }),
+                          ]
+                        : []),
+                ]),
+            ])
+        );
+
+        body.push(
+            ui.col({ key: "ember-chats-import", w: "full", gap: 8, pad: 12, radius: 8, fill: "surface-1" }, [
+                ui.text("IMPORT A FILE", { key: "ember-chats-import-label", size: 11, weight: "semibold", color: "text-weak" }),
+                ui.text("Enter the absolute path of a .json backup or an OpenCode / oobliterated .db SQLite database.", {
+                    key: "ember-chats-import-text",
+                    size: 12,
+                    color: "text-weak",
+                    wrap: true,
+                }),
+                ui.field({
+                    key: "chats-path-field",
+                    editor: chatPathEditor,
+                    placeholder: "/path/to/oobliterated-chats-….json or opencode.db",
+                    w: "full",
+                    dir: "ltr",
+                }),
+                ui.button({
+                    key: "ember-chats-import-btn",
+                    text: chat.busy === "import" ? "Importing..." : "Import file",
+                    variant: "primary",
+                    size: "small",
+                    disabled: busy || pathText.trim().length === 0,
+                    onPress: () => {
+                        task.spawn(async () => {
+                            await importChatFile();
+                        });
+                    },
+                }),
+            ])
+        );
+
+        body.push(
+            ui.col({ key: "ember-chats-sources", w: "full", gap: 6 }, [
+                ui.text("DETECTED DATABASES", { key: "ember-chats-sources-label", size: 11, weight: "semibold", color: "text-weak" }),
+                ...(chat.loading && !chat.sources
+                    ? [ui.text("Scanning for OpenCode / oobliterated databases…", { key: "ember-chats-scanning", size: 12, color: "text-weak" })]
+                    : sources.length === 0
+                      ? [ui.text("No other OpenCode / oobliterated chat databases found.", { key: "ember-chats-no-sources", size: 12, color: "text-weak", wrap: true })]
+                      : sources.slice(0, 12).map((source) => {
+                            const key = String(source.id || source.path || source.name);
+                            return ui.box(
+                                { key: "ember-chats-source-" + key, w: "full", pad: 10, radius: 8, fill: "surface-1", border: "border-weak", borderWidth: 1 },
+                                [
+                                    ui.row({ key: "ember-chats-source-row-" + key, w: "full", gap: 8, align: "center" }, [
+                                        ui.col({ key: "ember-chats-source-meta-" + key, gap: 2, grow: 1 }, [
+                                            ui.text(source.label || source.name || "Database", {
+                                                key: "ember-chats-source-name-" + key,
+                                                size: 13,
+                                                weight: "semibold",
+                                                color: "text-strong",
+                                                wrap: true,
+                                            }),
+                                            ui.text(
+                                                `${source.newSessions || 0} new of ${source.totalSessions || 0} chats · ${source.schema || "sqlite"}${source.path ? " · " + source.path : ""}`,
+                                                { key: "ember-chats-source-detail-" + key, size: 11, color: "text-weak", wrap: true }
+                                            ),
+                                        ]),
+                                        ui.button({
+                                            key: "ember-chats-source-import-" + key,
+                                            text: "Import DB",
+                                            variant: "neutral",
+                                            size: "small",
+                                            disabled: busy || !source.path,
+                                            onPress: () => {
+                                                task.spawn(async () => {
+                                                    await importChatSource(source);
+                                                });
+                                            },
+                                        }),
+                                    ]),
+                                ]
+                            );
+                        })),
+                ...(chat.sources && chat.sources.currentDbPath
+                    ? [
+                          ui.text(`Current database: ${chat.sources.currentDbPath} · ${chat.sources.currentSessionCount || 0} chats`, {
+                              key: "ember-chats-current",
+                              size: 11,
+                              color: "text-weak",
+                              wrap: true,
+                          }),
+                      ]
+                    : []),
+            ])
+        );
+
+        body.push(
+            ui.row({ key: "ember-chats-footer", w: "full", gap: 8, align: "center", justify: "end" }, [
+                ui.button({
+                    key: "ember-chats-refresh",
+                    text: chat.loading ? "Scanning..." : "Refresh",
+                    variant: "neutral",
+                    size: "small",
+                    disabled: chat.loading || busy,
+                    onPress: spawnLoadChatsSources,
+                }),
+                ui.button({ key: "ember-chats-done", text: "Done", variant: "neutral", size: "small", onPress: closeDialog }),
+            ])
+        );
+        return ui.col({ key: "ember-chats-root", w: "full", gap: 12, maxH: 620, scrollY: true }, body);
+    }
+
+    // ---- Accounts popover -----------------------------------------------------------------
+
+    function openAccountsMenu() {
+        try {
+            if (!Popover) return;
+            const spec = {
+                id: "accounts-menu-pop",
+                anchorKey: "ember-accounts-trigger",
+                triggerKey: "ember-accounts-trigger",
+                side: "top",
+                align: "start",
+            };
+            if (typeof Popover.Toggle === "function") Popover.Toggle(spec);
+            else if (typeof Popover.Open === "function") Popover.Open(spec);
+        } catch (_) {}
+    }
+
+    function popoverRow(provider) {
+        const title = PROVIDER_TITLES[provider];
+        const connected = providerConnected(provider);
+        return ui.row(
+            {
+                key: "ember-pop-" + provider,
+                w: "full",
+                gap: 8,
+                align: "center",
+                px: 10,
+                py: 8,
+                radius: 6,
+                hover: "surface-hover",
+                onPress: () => openDialog(PROVIDER_DIALOGS[provider]),
+                role: "button",
+                label: title,
+            },
+            [
+                ui.icon("shield", { key: "ember-pop-" + provider + "-icon", size: 16, color: connected ? "status-success" : "icon-weak" }),
+                ui.col({ key: "ember-pop-" + provider + "-meta", gap: 1, grow: 1 }, [
+                    ui.text(title, { key: "ember-pop-" + provider + "-title", size: 13, weight: "semibold", color: "text-chrome" }),
+                    ui.text(popoverDetail(provider), { key: "ember-pop-" + provider + "-detail", size: 11, color: "text-weak", wrap: true }),
+                ]),
+            ]
+        );
+    }
+
+    function renderAccountsPopover() {
+        changed.Version();
+        return ui.col({ key: "ember-accounts-popover", w: "full", gap: 4, pad: 6 }, [
+            ...["freebuff", "freecode", "freepi", "qoder"].map((provider) => popoverRow(provider)),
+            ui.divider({ key: "ember-pop-divider" }),
+            ui.row({ key: "ember-pop-footer", w: "full", gap: 6, align: "center" }, [
+                ui.button({
+                    key: "ember-pop-shield",
+                    text: "Network Shield",
+                    variant: "ghost",
+                    size: "small",
+                    grow: 1,
+                    onPress: () => openDialog("dlg-shield"),
+                }),
+                ui.button({
+                    key: "ember-pop-autojb",
+                    text: "Auto JB",
+                    variant: "ghost",
+                    size: "small",
+                    grow: 1,
+                    onPress: () => openDialog("dlg-autojb"),
+                }),
+                ui.button({
+                    key: "ember-pop-settings",
+                    text: "Settings",
+                    variant: "neutral",
+                    size: "small",
+                    grow: 1,
+                    onPress: () => {
+                        try {
+                            if (Popover) Popover.Close();
+                        } catch (_) {}
+                        try {
+                            if (Layout && typeof Layout.OpenSettings === "function") Layout.OpenSettings("embercode");
+                        } catch (_) {}
+                    },
+                }),
+            ]),
+        ]);
+    }
+
+    // ---- Dialogs, popover and commands ----------------------------------------------------
+
+    function registerAccountSurfaces() {
+        ctx.AddDialog({
+            id: "dlg-freebuff",
+            title: "Freebuff",
+            size: "tall",
+            render: () => renderProviderDialog("freebuff"),
+        });
+        ctx.AddDialog({
+            id: "fc-dialog",
+            title: "FreeCode Account",
+            size: "tall",
+            render: () => renderProviderDialog("freecode"),
+        });
+        ctx.AddDialog({
+            id: "fp-dialog",
+            title: "FreePi Account",
+            size: "tall",
+            render: () => renderProviderDialog("freepi"),
+        });
+        ctx.AddDialog({
+            id: "dlg-qoder",
+            title: "Qoder Account",
+            size: "large",
+            render: () => renderQoderDialog(),
+        });
+        ctx.AddDialog({
+            id: "dlg-shield",
+            title: "Network Shield & WARP Proxy",
+            size: "tall",
+            render: () => renderShieldDialog(),
+        });
+        ctx.AddDialog({
+            id: "dlg-autojb",
+            title: "Auto JB Instructions",
+            size: "large",
+            render: () => renderAutoJbDialog(),
+        });
+        ctx.AddDialog({
+            id: "chats-dlg",
+            title: "Import & Export Chats",
+            size: "tall",
+            render: () => renderChatsDialog(),
+        });
+        ctx.AddPopover({
+            id: "accounts-menu-pop",
+            title: "Account usage limits",
+            width: 340,
+            render: () => renderAccountsPopover(),
+        });
+
+        const addCommand = (id, title, run, extra) =>
+            ctx.AddCommand(
+                Object.assign(
+                    {
+                        id,
+                        title: "EmberCode: " + title,
+                        description: "EmberCode account and limit-avoidance tools",
+                        group: "EmberCode",
+                        run,
+                    },
+                    extra || {}
+                )
+            );
+        addCommand("freebuff", "Freebuff Account", () => openDialog("dlg-freebuff"), { slash: { name: "freebuff" } });
+        addCommand("freecode", "FreeCode Account (freecode.sh)", () => openDialog("fc-dialog"), { slash: { name: "freecode" } });
+        addCommand("freepi", "FreePi Account (freepi.ai)", () => openDialog("fp-dialog"), { slash: { name: "freepi" } });
+        addCommand("qoder", "Qoder Account", () => openDialog("dlg-qoder"), { slash: { name: "qoder" } });
+        addCommand("shield", "Network Shield & WARP Proxy", () => openDialog("dlg-shield"), { slash: { name: "shield" } });
+        addCommand("rotate", "Switch Exit IP", () => {
+            task.spawn(async () => {
+                await rotateIpNow();
+            });
+        }, { slash: { name: "rotate-ip" } });
+        addCommand("reset", "Reset Counters", () => {
+            task.spawn(async () => {
+                await confirmResetCounters();
+            });
+        }, { slash: { name: "reset-counters" } });
+        addCommand("auto-jb", "Toggle Auto JB", () => {
+            task.spawn(async () => {
+                await toggleAutoJb();
+            });
+        }, { slash: { name: "autojb" } });
+        addCommand("auto-jb-edit", "Edit Auto JB Instructions", () => openDialog("dlg-autojb"), { slash: { name: "autojb-edit" } });
+        addCommand("import-chats", "Import Chats", () => openDialog("chats-dlg"), { slash: { name: "import-chats" } });
+        addCommand("export-chats", "Export Chats Backup (.json)", () => {
+            task.spawn(async () => {
+                await exportAllChats();
+            });
+        }, { slash: { name: "export-chats" } });
+        addCommand("settings", "Open Settings", () => {
+            try {
+                if (Layout && typeof Layout.OpenSettings === "function") Layout.OpenSettings("embercode");
+            } catch (_) {}
+        });
+    }
+
+    registerAccountSurfaces();
 
     // ---- Official appearance (Aurora dark palette) ---------------------------------------
     ctx.AddTheme({
@@ -1427,21 +3646,42 @@ module.exports = plugin.defineWindow((ctx) => {
                         pin: { left: P(6), top: P(156.5) },
                         w: P(32),
                         h: P(32),
+                        radius: P(6),
+                        hover: ui.hex("#191b1f"),
+                        role: "button",
+                        label: "Accounts",
+                        onPress: openAccountsMenu,
                     },
                     [ui.icon("ember-avatar", { size: P(32), shrink: false, color: ui.hex("#baf600") })]
                 ),
-                ui.box({ key: "ember-footer-accounts-text", pin: { left: P(47.25), top: P(155) } }, [
-                    ui.col({ key: "ember-footer-accounts-col", gap: P(0) }, [
-                        ui.text("Accounts", { size: P(15), weight: "medium", color: ui.hex("#f2f4f8") }),
-                        ui.text("1 active", { size: P(13), color: ui.hex("#97999d") }),
-                    ]),
-                ]),
+                ui.box(
+                    {
+                        key: "ember-accounts-trigger",
+                        pin: { left: P(47.25), top: P(155) },
+                        radius: P(6),
+                        hover: ui.hex("#191b1f"),
+                        role: "button",
+                        label: "Accounts",
+                        onPress: openAccountsMenu,
+                    },
+                    [
+                        ui.col({ key: "ember-footer-accounts-col", gap: P(0) }, [
+                            ui.text("Accounts", { size: P(15), weight: "medium", color: ui.hex("#f2f4f8") }),
+                            ui.text(activeProviderCount() + " active", { size: P(13), color: ui.hex("#97999d") }),
+                        ]),
+                    ]
+                ),
                 ui.box(
                     {
                         key: "ember-footer-accounts-chevron",
                         pin: { left: P(219.5), top: P(168.5) },
                         w: P(11),
                         h: P(11),
+                        radius: P(3),
+                        hover: ui.hex("#191b1f"),
+                        role: "button",
+                        label: "Accounts menu",
+                        onPress: openAccountsMenu,
                     },
                     [ui.icon("ember-chevron-down", { size: P(11), shrink: false, color: ui.hex("#8d8f93") })]
                 ),
@@ -1492,7 +3732,16 @@ module.exports = plugin.defineWindow((ctx) => {
         icon: "shield",
         title: "EmberCode",
         description: "Provider sign-in, account stacks, prompt rewriter, ad tokens and wire egress.",
-        entries: [],
+        entries: [
+            { id: "embercode-freepi", title: "FreePi account", description: "Sign in with the browser or connect an API key, stack accounts and rotate.", keywords: "freepi login token api key account" },
+            { id: "embercode-freecode", title: "FreeCode account", description: "Device-code sign-in for freecode.sh with stacked accounts.", keywords: "freecode freecode.sh login device code account" },
+            { id: "embercode-freebuff", title: "Freebuff account", description: "Browser sign-in for Freebuff with stacked accounts and quotas.", keywords: "freebuff login account quota" },
+            { id: "embercode-qoder", title: "Qoder account", description: "Sign in with Qoder, check credits and switch accounts.", keywords: "qoder login account credits" },
+            { id: "embercode-autojb", title: "Auto JB instructions", description: "Edit Auto JB prompt, presets and Always adopt.", keywords: "auto jb abliterated prompt presets" },
+            { id: "embercode-shield", title: "Network Shield & WARP Proxy", description: "Egress modes, proxies, WARP, Tor and exit IP rotation.", keywords: "shield network warp proxy tor egress rotate ip" },
+            { id: "embercode-reset", title: "Reset Counters", description: "Reset local usage counters and rotate exit IP.", keywords: "reset counters cooldown usage" },
+            { id: "embercode-chats", title: "Import or export chats", description: "Export everything or import a JSON / SQLite chat backup.", keywords: "chats import export backup chat" },
+        ],
         render: (v) => renderPage(v),
     });
 

@@ -321,6 +321,157 @@ export function resetQoderCaches() {
   usageCache = null
 }
 
+// ---------------------------------------------------------------------------
+// Qoder sign-in (in-app, no terminal needed)
+// ---------------------------------------------------------------------------
+
+const QODER_APPROVAL_TEXT = "Approve Qoder sign-in in your browser or Qoder desktop app, then click Refresh."
+const QODER_DEFAULT_AUTH_URL = "https://qoder.com/"
+const QODER_LOGIN_TTL_MS = 600000
+
+let loginProcess = null
+let loginInfo = null
+
+function qoderLoginAuthUrl() {
+  const override = (process.env.QODER_AUTH_URL || "").trim()
+  return override || QODER_DEFAULT_AUTH_URL
+}
+
+function authUrlFromOutput(text) {
+  const matches = String(text || "").match(/https?:\/\/[^\s"'<>]+/gi)
+  if (!matches || matches.length === 0) return null
+  const cleaned = matches.map((url) => url.replace(/[)\]},.;]+$/, ""))
+  return cleaned.find((url) => /qoder/i.test(url)) || cleaned[0] || null
+}
+
+function killLoginProcess() {
+  const child = loginProcess
+  loginProcess = null
+  if (child) killChild(child)
+}
+
+function cancelQoderLogin() {
+  killLoginProcess()
+  const had = Boolean(loginInfo)
+  loginInfo = null
+  return had
+}
+
+export async function qoderLoginStart() {
+  const existing = await qoderStatus(true)
+  if (existing.connected) {
+    cancelQoderLogin()
+    return { ok: true, status: "connected", connected: true, account: existing.account, authUrl: null, cliAvailable: true }
+  }
+  killLoginProcess()
+  loginInfo = null
+  resetQoderCaches()
+  const cli = findQoderCli()
+  if (!cli) {
+    return {
+      ok: true,
+      status: "waiting",
+      connected: false,
+      account: null,
+      authUrl: qoderLoginAuthUrl(),
+      cliAvailable: false,
+      message: "qodercli was not found. Install the Qoder CLI or set QODER_CLI, sign in, then click Refresh.",
+    }
+  }
+  const info = {
+    authUrl: qoderLoginAuthUrl(),
+    startedAt: Date.now(),
+    expiresAt: Date.now() + QODER_LOGIN_TTL_MS,
+    output: "",
+    error: null,
+    exited: false,
+    code: null,
+  }
+  loginInfo = info
+  let child
+  try {
+    child = spawnQoder(cli, ["login"])
+  } catch (error) {
+    info.exited = true
+    info.error = error instanceof Error ? error.message : String(error)
+    return { ok: true, status: "waiting", connected: false, account: null, authUrl: info.authUrl, cliAvailable: true, message: QODER_APPROVAL_TEXT }
+  }
+  loginProcess = child
+  const capture = (chunk) => {
+    info.output = (info.output + String(chunk)).slice(-6000)
+    const url = authUrlFromOutput(info.output)
+    if (url) info.authUrl = url
+  }
+  child.stdin?.on("error", () => {})
+  child.stdout?.setEncoding("utf8")
+  child.stderr?.setEncoding("utf8")
+  child.stdout?.on("data", capture)
+  child.stderr?.on("data", capture)
+  child.once("error", (error) => {
+    info.exited = true
+    info.error = error instanceof Error ? error.message : String(error)
+    if (loginProcess === child) loginProcess = null
+  })
+  child.once("close", (code) => {
+    info.exited = true
+    info.code = code
+    if (loginProcess === child) loginProcess = null
+  })
+  try {
+    child.stdin?.end()
+  } catch {}
+  return { ok: true, status: "waiting", connected: false, account: null, authUrl: info.authUrl, cliAvailable: true, message: QODER_APPROVAL_TEXT }
+}
+
+export async function qoderLoginStatus() {
+  const status = await qoderStatus(true)
+  if (status.connected) {
+    const hadSession = Boolean(loginInfo)
+    cancelQoderLogin()
+    if (hadSession) usageCache = null
+    return { ok: true, status: "connected", connected: true, account: status.account || null, authUrl: null }
+  }
+  if (!loginInfo) {
+    return { ok: true, status: "idle", connected: false, account: null, authUrl: null }
+  }
+  if (Date.now() > loginInfo.expiresAt) {
+    cancelQoderLogin()
+    return { ok: true, status: "expired", connected: false, account: null, authUrl: null }
+  }
+  const url = authUrlFromOutput(loginInfo.output)
+  if (url) loginInfo.authUrl = url
+  return {
+    ok: true,
+    status: "waiting",
+    connected: false,
+    account: null,
+    authUrl: loginInfo.authUrl,
+    message: QODER_APPROVAL_TEXT,
+    ...(loginInfo.exited && loginInfo.error ? { notice: loginInfo.error } : {}),
+  }
+}
+
+export function qoderLoginCancel() {
+  return cancelQoderLogin()
+}
+
+export async function qoderLogout() {
+  cancelQoderLogin()
+  const cli = findQoderCli()
+  let result = null
+  if (cli) result = await runQoderCommand(cli, ["logout"], { timeoutMs: 15000 })
+  resetQoderCaches()
+  const status = await qoderStatus(true)
+  return {
+    ok: true,
+    connected: Boolean(status.connected),
+    account: status.account || null,
+    ...(result && result.code !== 0 && result.code !== null && !status.connected
+      ? { warning: (result.stderr || result.stdout || "logout failed").trim().slice(0, 200) }
+      : {}),
+  }
+}
+
 function contentText(content) {
   if (typeof content === "string") return content
   if (Array.isArray(content)) {

@@ -218,3 +218,113 @@ test("qoder status, usage and bridge report unavailable when the CLI is missing"
     qoder.resetQoderCaches()
   }
 })
+
+test("qoder login start, status, cancel and logout run through qodercli", async () => {
+  const loginRoot = path.join(root, "login-cli")
+  const marker = path.join(root, "qoder-session-marker")
+  const loginCli = path.join(loginRoot, "qodercli")
+  fs.mkdirSync(loginRoot, { recursive: true })
+  const script = `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const marker = process.env.QODER_FAKE_SESSION;
+if (args[0] === "status") {
+  if (fs.existsSync(marker)) {
+    process.stdout.write("Account: login@qoder.test\\nUsername: login\\nEmail: login@qoder.test\\n");
+  } else {
+    process.stdout.write("Not logged in\\n");
+  }
+  process.exit(0);
+}
+if (args[0] === "login") {
+  process.stdout.write("Open this URL in your browser to sign in: https://qoder.com/login?session=test123\\n");
+  const timer = setInterval(() => {
+    if (fs.existsSync(marker)) { clearInterval(timer); process.exit(0); }
+  }, 50);
+  setTimeout(() => { clearInterval(timer); process.exit(0); }, 6000);
+  return;
+}
+if (args[0] === "logout") {
+  try { fs.unlinkSync(marker); } catch {}
+  process.stdout.write("Logged out\\n");
+  process.exit(0);
+}
+process.exit(1);
+`
+  fs.writeFileSync(loginCli, script, { mode: 0o755 })
+  const savedCli = process.env.QODER_CLI
+  const savedMarker = process.env.QODER_FAKE_SESSION
+  process.env.QODER_CLI = loginCli
+  process.env.QODER_FAKE_SESSION = marker
+  try {
+    qoder.resetQoderCaches()
+    const start = await qoder.qoderLoginStart()
+    assert.equal(start.ok, true)
+    assert.equal(start.status, "waiting")
+    assert.equal(start.connected, false)
+    assert.equal(start.cliAvailable, true)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const waiting = await qoder.qoderLoginStatus()
+    assert.equal(waiting.status, "waiting")
+    assert.equal(waiting.authUrl, "https://qoder.com/login?session=test123")
+    assert.equal(waiting.connected, false)
+
+    assert.equal(qoder.qoderLoginCancel(), true)
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    assert.equal((await qoder.qoderLoginStatus()).status, "idle")
+
+    const start2 = await qoder.qoderLoginStart()
+    assert.equal(start2.status, "waiting")
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    fs.writeFileSync(marker, "approved")
+    const connected = await qoder.qoderLoginStatus()
+    assert.equal(connected.status, "connected")
+    assert.equal(connected.connected, true)
+    assert.equal(connected.account, "login@qoder.test")
+
+    const logout = await qoder.qoderLogout()
+    assert.equal(logout.ok, true)
+    assert.equal(logout.connected, false)
+    assert.equal(fs.existsSync(marker), false)
+    assert.equal((await qoder.qoderStatus(true)).connected, false)
+  } finally {
+    qoder.qoderLoginCancel()
+    try { fs.rmSync(loginRoot, { recursive: true, force: true }) } catch {}
+    try { fs.rmSync(marker, { force: true }) } catch {}
+    if (savedCli === undefined) delete process.env.QODER_CLI
+    else process.env.QODER_CLI = savedCli
+    if (savedMarker === undefined) delete process.env.QODER_FAKE_SESSION
+    else process.env.QODER_FAKE_SESSION = savedMarker
+    qoder.resetQoderCaches()
+  }
+})
+
+test("qoder login reports a missing CLI and uses the auth URL override", async () => {
+  const savedCli = process.env.QODER_CLI
+  const savedPath = process.env.PATH
+  const savedRoot = process.env.QODER_APP_ROOT
+  const savedAuthUrl = process.env.QODER_AUTH_URL
+  delete process.env.QODER_CLI
+  delete process.env.QODER_APP_ROOT
+  process.env.QODER_AUTH_URL = "https://auth.example.test/qoder"
+  process.env.PATH = path.join(root, "empty-login-path")
+  fs.mkdirSync(process.env.PATH, { recursive: true })
+  try {
+    qoder.resetQoderCaches()
+    const start = await qoder.qoderLoginStart()
+    assert.equal(start.ok, true)
+    assert.equal(start.cliAvailable, false)
+    assert.equal(start.authUrl, "https://auth.example.test/qoder")
+    assert.match(start.message, /qodercli was not found/)
+    assert.equal((await qoder.qoderLoginStatus()).status, "idle")
+  } finally {
+    if (savedCli === undefined) delete process.env.QODER_CLI
+    else process.env.QODER_CLI = savedCli
+    if (savedRoot === undefined) delete process.env.QODER_APP_ROOT
+    else process.env.QODER_APP_ROOT = savedRoot
+    if (savedAuthUrl === undefined) delete process.env.QODER_AUTH_URL
+    else process.env.QODER_AUTH_URL = savedAuthUrl
+    process.env.PATH = savedPath
+    qoder.resetQoderCaches()
+  }
+})

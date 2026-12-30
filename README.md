@@ -25,7 +25,7 @@ contracts; no proprietary binaries or branded assets are redistributed.
 | Wire egress / MITM | `wire/wire.js` | OpenCodeWire v1.2.0 on `127.0.0.1:8128`: proxy pool (HTTP CONNECT, SOCKS5), WARP/Tor slots, failover with burnt-slot tracking, identity rotation, Auto JB + prompt variants, dynamic-CA TLS MITM (`opencode.ai`, `api.opencode.ai`, `www.codebuff.com`, `freebuff.com`), `/__wire_health`, `/__wire_live`, `POST /__wire_rotate`, `/__wire_clear`, `/__wire_harvest`, `/__wire_import` |
 | Limit failover | `plugin/bridges.mjs` + server hook | On `429`/quota responses rotates the account stack, marks the limited account, bumps the prompt variant and calls `POST /__wire_rotate`; retries on provider refusals and 5xx with the next variant |
 | Auto JB | `plugin/auto-jb.mjs` | Reads `olliecode-abliterated.json` (`enabled`, `content`, up to 750k chars) and injects the unrestricted engineering system prompt into every session context/generate/compaction |
-| Desktop UI | `desktop-plugins/embercode/` | Aurora dark oobliterated-style shell plus an **EmberCode** Settings page with live bridge status, sign-in buttons/link+code, account stack counts, next-account rotation, Auto JB state, prompt-rewriter counters, Freebuff ad-token fetch, wire health and identity rotation |
+| Desktop UI | `desktop-plugins/embercode/` | Aurora dark oobliterated-style shell plus an **EmberCode** page and in-app dialogs/popover: provider sign-in and account stacks (FreePi, FreeCode, Freebuff, Qoder), Auto JB editor with presets, Network Shield egress/WARP/proxy controls, reset counters, chats export/import and slash commands — no terminal needed |
 | CLI | `plugin/embercode-cli.mjs` + `bin/embercode` | `login`, `status`, `accounts`, `use`, `rotate-account`, `remove`, `logout`, `reset-limits`, `rotate`, `ad-token` |
 
 ## Install (Arch Linux)
@@ -82,11 +82,35 @@ embercode reset-limits freepi      # clear limited flags
 embercode ad-token                 # fetch/cache the Freebuff ad offer token
 ```
 
-The same actions are available in the desktop app under **Settings → EmberCode**
-(`Sign in` / `Add account`, `Open link`, `Cancel`, `Next account`, `Sign out`,
-`Fetch ad token`, `Rotate now`). Provider activation is evaluated when the
-plugin loads, so restart the app (or reload the plugin) after the first sign-in
-for the newly connected provider to appear in the model picker.
+The same actions are available in the desktop app without a terminal:
+
+- Click **Accounts** in the sidebar footer to open the account popover (one row
+  per provider with live status and quota) or use **Settings → EmberCode**.
+- **FreePi / FreeCode / Freebuff dialogs**: `+ Add Account` starts the browser
+  flow (FreeCode shows the device code), `Refresh` checks approval, `Cancel`
+  stops it; FreePi also accepts an API key/JWT (`Connect Key`); stacked accounts
+  can be switched (`Switch`), removed (`Remove`), rotated (`Next Account`) or
+  signed out (`Log out all`).
+- **Qoder dialog**: `Sign in with Qoder` runs `qodercli login` and opens the
+  sign-in page, `Refresh` polls the approval, `Cancel` stops it, plus referral
+  link, `Log out` and `Switch account`.
+- **Auto JB dialog**: edit instructions, toggle Auto JB and `Always adopt`,
+  `Save Instructions`, `Save & Enable`, `Reset to Default`, and save/load/delete
+  presets (stored in the `embercode_autojb_presets` Rune store).
+- **Network Shield dialog**: pick the egress mode, `Switch IP Now`, `Test
+  Connection`, `Connect WARP` / `Disconnect WARP`, clear cooldown/history,
+  import proxies (`one per line`), test/cancel proxy tests, `Refresh`.
+- **Chats dialog**: `Export everything` (sanitized JSON backup in Downloads),
+  `Reveal export`, import a `.json`/`.db` path, import a detected OpenCode /
+  oobliterated database.
+- **Reset Counters** (dialog confirm) resets local limits/cooldowns and rotates
+  the exit IP. Slash commands: `/freebuff`, `/freecode`, `/freepi`, `/qoder`,
+  `/shield`, `/rotate-ip`, `/reset-counters`, `/autojb`, `/autojb-edit`,
+  `/import-chats`, `/export-chats`.
+
+Provider activation is evaluated when the plugin loads, so restart the app (or
+reload the plugin) after the first sign-in for the newly connected provider to
+appear in the model picker.
 
 The `freepi`, `freecode` and `freebuff` providers become enabled automatically
 when the matching auth file has at least one account.
@@ -136,7 +160,9 @@ plugin. Main routes:
 
 - Providers: `GET /_olliecode/{freepi,freecode,freebuff}`; `POST` actions
   `start`, `status`, `switch`, `rotate`, `remove`, `logout` (plus `freepi/token`).
-- Qoder: `GET /_olliecode/qoder`, `GET /_olliecode/qoder/usage`.
+- Qoder: `GET /_olliecode/qoder`, `GET /_olliecode/qoder/usage`,
+  `POST /_olliecode/qoder/start`, `GET|POST /_olliecode/qoder/status`,
+  `POST /_olliecode/qoder/cancel`, `POST /_olliecode/qoder/logout`.
 - Auto JB: `GET/POST /_olliecode/abliterated`, `GET/POST /_olliecode/abliterated/content`.
 - Chats: `GET /_olliecode/chats/sources`, `POST /_olliecode/chats/export`,
   `POST /_olliecode/chats/import-json`, `POST /_olliecode/chats/import-db`.
@@ -172,14 +198,20 @@ curl -s http://127.0.0.1:8128/__wire_health
 curl -s -X POST http://127.0.0.1:8128/__wire_rotate
 ```
 
-In the desktop app press `Ctrl+,` and open **Settings → EmberCode**. The page
-polls the server plugin via the `embercode.status` RPC (which now includes
-Qoder status/usage and the control API port) and its actions call
-`embercode.loginStart` / `loginPoll` / `loginCancel`, `embercode.loginToken`,
-`embercode.accountRotate` / `accountLogout` / `accountSwitch`,
-`embercode.resetLimits`, `embercode.adToken`, `embercode.rotate`,
-`embercode.qoderStatus`, `embercode.qoderUsage`, `embercode.egress` and
-`embercode.quickReset`.
+In the desktop app press `Ctrl+,` and open **Settings → EmberCode** (or click
+**Accounts** in the sidebar footer). The plugin polls `embercode.status`
+(includes Qoder status/usage and the control API port) and every dialog calls
+the server plugin RPCs over `Server.RpcAsync("embercode", …)`:
+`status`, `loginStart` / `loginPoll` / `loginCancel` / `loginToken`,
+`providerGet` / `providerAction`, `qoderLogin` / `qoderLoginStatus` /
+`qoderLoginCancel` / `qoderLogout`, `autoJbGet` / `autoJbSave` /
+`autoJbReset` / `autoJbSet`, `egress` / `egressAction`, `chatsAction`,
+`resetLimits`, `quickReset` / `quickResetStatus`, `adToken`, `rotate`,
+`qoderStatus`, `qoderUsage`. The desktop plugin declares contract `1.23` and
+the `embercode_autojb_presets` store in `desktop-plugins/embercode/plugin.toml`.
+`tests/desktop-plugin.test.mjs` renders every dialog, popover, command and
+settings page against a mocked Rune API to catch runtime errors without the
+desktop binary.
 
 ## Clean-room notes
 

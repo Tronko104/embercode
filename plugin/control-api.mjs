@@ -27,7 +27,7 @@ import { FREECODE_MODELS, FREEPI_MODELS } from "./bridges.mjs"
 import { handleAbliteratedRoute } from "./abliterated.mjs"
 import { handleChatsRoute } from "./chats.mjs"
 import { handleEgressRoute } from "./egress.mjs"
-import { qoderStatus, qoderUsage } from "./qoder.mjs"
+import { qoderLoginCancel, qoderLoginStart, qoderLoginStatus, qoderLogout, qoderStatus, qoderUsage } from "./qoder.mjs"
 import { handleResetRoute } from "./reset.mjs"
 
 const CORS_METHODS = "GET, POST, OPTIONS"
@@ -372,6 +372,27 @@ async function dispatch(req, res) {
     const refresh = url.searchParams.get("refresh") === "1"
     const usage = await qoderUsage(refresh).catch(() => null)
     return sendJson(req, res, 200, { ok: true, usage })
+  }
+  if (pathname.startsWith("/_olliecode/qoder/")) {
+    const action = pathname.slice("/_olliecode/qoder/".length)
+    if (method === "POST" && action === "start") {
+      return sendJson(req, res, 200, await qoderLoginStart())
+    }
+    if ((method === "POST" || method === "GET") && action === "status") {
+      return sendJson(req, res, 200, await qoderLoginStatus())
+    }
+    if (method === "POST" && action === "cancel") {
+      return sendJson(req, res, 200, { ok: true, cancelled: qoderLoginCancel() })
+    }
+    if (method === "POST" && action === "logout") {
+      return sendJson(req, res, 200, await qoderLogout())
+    }
+    if (method === "POST" && action === "usage") {
+      const refresh = url.searchParams.get("refresh") === "1"
+      const usage = await qoderUsage(refresh).catch(() => null)
+      return sendJson(req, res, 200, { ok: true, usage })
+    }
+    return sendJson(req, res, 404, { ok: false, error: "not found" })
   }
 
   // Provider routes (GET root, POST actions)
